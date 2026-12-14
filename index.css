@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@theme { --font-display:"Bodoni Moda",serif; --font-sans:"Jost",sans-serif; --color-paper:#f7f7f5; --color-coal:#262626; }
+body{background:var(--color-paper);color:var(--color-coal);font-family:var(--font-sans);font-weight:300}
+input,select,textarea{width:100%;border-bottom:1px solid #999;background:transparent;padding:.6rem 0;font-size:16px}
+input[type=checkbox]{width:auto;margin-right:.4rem}
+.btn{background:#000;color:#fff;padding:.8rem 1.8rem;display:inline-block}
+.btn:disabled{opacity:.4}

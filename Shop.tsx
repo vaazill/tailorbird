@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { db, img, inr, cover, SELECT, Product } from './lib'
+
+const nav = [['Home', '/'], ['New Arrivals', '/?v=new'], ['Clothing', '/?v=clothing'], ['Shoes', '/?v=Shoes'], ['Accessories', '/?v=Accessories'], ['Sale', '/?v=sale']]
+
+export function Shop() {
+  const [all, setAll] = useState<Product[] | null>(null)
+  const [error, setError] = useState('')
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState('new')
+  const [params] = useSearchParams()
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    db.from('products').select(SELECT).eq('status', 'published').order('created_at', { ascending: false })
+      .then(({ data, error }) => error ? setError('The collection could not be loaded. Please refresh.') : setAll(data as Product[]))
+  }, [pathname, search])
+  const v = params.get('v')
+  const product = all?.find(p => pathname === `/product/${p.id}`)
+  const cost = (p: Product) => Number(p.sale_price ?? p.price)
+  const list = (all ?? []).filter(p => {
+    const c = p.categories.name
+    const inView = !v || (v === 'new' ? p.is_new : v === 'sale' ? p.is_sale : v === 'clothing' ? !['Shoes', 'Accessories'].includes(c) : c === v)
+    return inView && `${p.name} ${c}`.toLowerCase().includes(q.toLowerCase())
+  })
+  if (sort !== 'new') list.sort((a, b) => sort === 'low' ? cost(a) - cost(b) : cost(b) - cost(a))
+  return <>
+    <header className="px-5 py-5 text-center border-b border-black/10">
+      <Link to="/" className="font-display text-3xl tracking-[0.25em]">TAILORBIRD</Link>
+      <nav className="mt-4 flex gap-6 overflow-x-auto whitespace-nowrap sm:justify-center">{nav.map(([n, to]) => <Link key={n} to={to}>{n}</Link>)}</nav>
+    </header>
+    {error && <p className="p-10 text-center">{error}</p>}
+    {!all && !error && <p className="p-10 text-center">Loading…</p>}
+    {all && (pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
+      {!v && <section className="bg-black text-white px-6 py-24 sm:py-40">
+        <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
+        <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>
+      </section>}
+      <section id="collection" className="px-5 py-14 max-w-7xl mx-auto">
+        <div className="flex flex-wrap gap-6 items-end justify-between mb-10">
+          <h2 className="font-display text-3xl">{!v ? 'New arrivals' : nav.find(n => n[1] === `/?v=${v}`)?.[0]}</h2>
+          <div className="flex gap-4"><input aria-label="Search" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
+            <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
+        </div>
+        {!list.length ? <p className="py-24 text-center font-display text-2xl">{all.length ? 'Nothing matches this selection.' : 'The first collection is being prepared.'}</p> :
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10">{list.map(p => <Link key={p.id} to={`/product/${p.id}`}>
+            <img src={img(cover(p))} alt={p.name} loading="lazy" className="aspect-[3/4] w-full object-cover" />
+            <p className="mt-3">{p.name}</p><Price p={p} />
+            {!p.product_variants.some(x => x.stock) && <p className="text-sm">Out of stock</p>}
+          </Link>)}</div>}
+      </section>
+    </main>)}
+    <footer className="bg-coal text-white text-center py-14 font-display tracking-[0.25em]">TAILORBIRD</footer>
+  </>
+}
+const Price = ({ p }: { p: Product }) => <p>{p.sale_price ? <><s className="opacity-50 mr-2">{inr(p.price)}</s>{inr(p.sale_price)}</> : inr(p.price)}</p>
+function Detail({ p }: { p: Product }) {
+  return <main className="max-w-6xl mx-auto p-5 grid md:grid-cols-2 gap-10">
+    <div className="space-y-3">{[...p.product_images].sort((a, b) => a.position - b.position).map(i => <img key={i.path} src={img(i.path)} alt={p.name} className="w-full" />)}</div>
+    <div className="md:sticky md:top-8 self-start space-y-5">
+      <h1 className="font-display text-4xl">{p.name}</h1><Price p={p} />
+      <p className="whitespace-pre-line">{p.description}</p>
+      {p.material && <p>Material: {p.material}</p>}
+      <table className="w-full text-left"><thead><tr><th>Size</th><th>Colour</th><th>Availability</th></tr></thead>
+        <tbody>{p.product_variants.map(x => <tr key={x.size + x.color} className="border-t border-black/10"><td className="py-2">{x.size}</td><td>{x.color}</td><td>{x.stock ? 'In stock' : 'Sold out'}</td></tr>)}</tbody></table>
+    </div>
+  </main>
+}
