@@ -2,7 +2,7 @@
 
 Included: storefront (published products only, empty state, search, price sorting, product page), admin login, product add/edit/delete/publish, photo upload, stock by size and colour, database security (RLS).
 
-Not built yet: bag, checkout, Razorpay, customer accounts, wishlist, orders, customer management, coupons, store settings, size/colour/price/availability filters, size guide, related products, featured collections, category management screen, newsletter, footer pages.
+Not built yet: checkout, Razorpay, customer accounts, orders, customer management, coupons, store settings, size/colour/price/availability filters, size guide, related products, featured collections, category management screen, newsletter, footer pages.
 
 ## Setup (works from an iPad)
 1. Upload all these files to the top level of a private GitHub repository.

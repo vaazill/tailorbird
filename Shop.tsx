@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { db, img, inr, cover, SELECT, Product } from './lib'
+import { useStore } from './store'
+import { Heart, Icon, HEART, BAG, AddToCart, Wishlist, Cart } from './Bag'
 
 const nav = [['Home', '/'], ['New Arrivals', '/?v=new'], ['Clothing', '/?v=clothing'], ['Shoes', '/?v=Shoes'], ['Accessories', '/?v=Accessories'], ['Sale', '/?v=sale']]
 
@@ -10,10 +12,18 @@ export function Shop() {
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('new')
   const [params] = useSearchParams()
+  const { cart, wish } = useStore()
+  const [toast, setToast] = useState('')
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 2000)
+    return () => clearTimeout(t)
+  }, [toast])
+  const count = cart.reduce((n, l) => n + l.qty, 0)
   const { pathname, search } = useLocation()
   useEffect(() => {
     db.from('products').select(SELECT).eq('status', 'published').order('created_at', { ascending: false })
-      .then(({ data, error }) => error ? setError('The collection could not be loaded. Please refresh.') : setAll(data as Product[]))
+      .then(({ data, error }) => error ? setError('The collection could not be loaded. Please refresh.') : (setError(''), setAll(data as unknown as Product[])))
   }, [pathname, search])
   const v = params.get('v')
   const product = all?.find(p => pathname === `/product/${p.id}`)
@@ -25,13 +35,19 @@ export function Shop() {
   })
   if (sort !== 'new') list.sort((a, b) => sort === 'low' ? cost(a) - cost(b) : cost(b) - cost(a))
   return <>
-    <header className="px-5 py-5 text-center border-b border-black/10">
-      <Link to="/" className="font-display text-3xl tracking-[0.25em]">TAILORBIRD</Link>
+    <header className="px-5 py-5 border-b border-black/10">
+      <div className="relative flex items-center justify-between sm:justify-center">
+      <Link to="/" className="font-display text-2xl sm:text-3xl tracking-[0.25em]">TAILORBIRD</Link>
+        <div className="flex gap-4 sm:absolute sm:right-0">
+          <Link to="/wishlist" aria-label={`Wishlist, ${wish.length} saved`} className="flex items-center gap-1"><Icon d={HEART} />{wish.length || ''}</Link>
+          <Link to="/cart" aria-label={`Cart, ${count} items`} className="flex items-center gap-1"><Icon d={BAG} />{count}</Link>
+        </div>
+      </div>
       <nav className="mt-4 flex gap-6 overflow-x-auto whitespace-nowrap sm:justify-center">{nav.map(([n, to]) => <Link key={n} to={to}>{n}</Link>)}</nav>
     </header>
     {error && <p className="p-10 text-center">{error}</p>}
     {!all && !error && <p className="p-10 text-center">Loading…</p>}
-    {all && (pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
+    {all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
       {!v && <section className="bg-black text-white px-6 py-24 sm:py-40">
         <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
         <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>
@@ -43,22 +59,25 @@ export function Shop() {
             <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
         </div>
         {!list.length ? <p className="py-24 text-center font-display text-2xl">{all.length ? 'Nothing matches this selection.' : 'The first collection is being prepared.'}</p> :
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10">{list.map(p => <Link key={p.id} to={`/product/${p.id}`}>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10">{list.map(p => <div key={p.id} className="relative"><Link to={`/product/${p.id}`} className="block">
             <img src={img(cover(p))} alt={p.name} loading="lazy" className="aspect-[3/4] w-full object-cover" />
             <p className="mt-3">{p.name}</p><Price p={p} />
             {!p.product_variants.some(x => x.stock) && <p className="text-sm">Out of stock</p>}
-          </Link>)}</div>}
+          </Link><Heart id={p.id} notify={setToast} className="absolute top-2 right-2 bg-white/80" /></div>)}</div>}
       </section>
     </main>)}
     <footer className="bg-coal text-white text-center py-14 font-display tracking-[0.25em]">TAILORBIRD</footer>
+    <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap bg-black text-white px-6 py-3 pointer-events-none transition-opacity ${toast ? 'opacity-100' : 'opacity-0'}`}>{toast}</div>
   </>
 }
 const Price = ({ p }: { p: Product }) => <p>{p.sale_price ? <><s className="opacity-50 mr-2">{inr(p.price)}</s>{inr(p.sale_price)}</> : inr(p.price)}</p>
-function Detail({ p }: { p: Product }) {
+function Detail({ p, notify }: { p: Product; notify: (m: string) => void }) {
   return <main className="max-w-6xl mx-auto p-5 grid md:grid-cols-2 gap-10">
     <div className="space-y-3">{[...p.product_images].sort((a, b) => a.position - b.position).map(i => <img key={i.path} src={img(i.path)} alt={p.name} className="w-full" />)}</div>
     <div className="md:sticky md:top-8 self-start space-y-5">
       <h1 className="font-display text-4xl">{p.name}</h1><Price p={p} />
+      <AddToCart p={p} notify={notify} />
+      <Heart id={p.id} notify={notify} text className="w-full border border-black py-3" />
       <p className="whitespace-pre-line">{p.description}</p>
       {p.material && <p>Material: {p.material}</p>}
       <table className="w-full text-left"><thead><tr><th>Size</th><th>Colour</th><th>Availability</th></tr></thead>

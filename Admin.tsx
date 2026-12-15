@@ -30,7 +30,7 @@ export function Dashboard() {
   const [cats, setCats] = useState<{ id: string; name: string }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
-  const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as Product[]))
+  const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as unknown as Product[]))
   useEffect(() => {
     db.rpc('is_admin').then(({ data }) => {
       if (!data) return go('/admin/login')
