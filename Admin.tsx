@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { db, img, inr, SELECT, Product, Variant } from './lib'
+import { AdminOrders } from './AdminOrders'
 
 export function Login() {
   const go = useNavigate()
@@ -30,6 +31,7 @@ export function Dashboard() {
   const [cats, setCats] = useState<{ id: string; name: string }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
+  const [tab, setTab] = useState<'products' | 'orders'>('products')
   const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as unknown as Product[]))
   useEffect(() => {
     db.rpc('is_admin').then(({ data }) => {
@@ -51,10 +53,13 @@ export function Dashboard() {
   }
   if (!ok) return <p className="p-10">Checking access…</p>
   if (edit) return <Editor p={edit === 'new' ? null : edit} cats={cats} done={() => { setEdit(null); load() }} />
+  const nav = <p className="flex gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('orders')}>Orders</button></p>
+  if (tab === 'orders') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Orders</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<AdminOrders /></main>
   const low = items.filter(p => p.product_variants.some(v => v.stock <= 3))
   return <main className="max-w-4xl mx-auto p-5 space-y-6">
     <div className="flex justify-between"><h1 className="font-display text-3xl">Products</h1>
       <button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>
+    {nav}
     <p>{items.length} products, {low.length} with low stock (3 or fewer in a size)</p>
     <button className="btn" onClick={() => setEdit('new')}>Add product</button>
     <input placeholder="Search name or SKU" value={q} onChange={e => setQ(e.target.value)} />

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { db } from './lib'
+import { MyOrders } from './Orders'
 
 export type Addr = { id: string; name: string; phone: string; line1: string; street: string; city: string; state: string; pin: string; country: string; is_default: boolean }
 const fields: [string, string, string?][] = [['name', 'Full name'], ['phone', 'Mobile number (10 digits)', '[6-9][0-9]{9}'], ['line1', 'House or apartment'], ['street', 'Street address'], ['city', 'City'], ['state', 'State'], ['pin', 'PIN code', '[1-9][0-9]{5}'], ['country', 'Country']]
@@ -119,6 +120,7 @@ function Profile({ uid, email }: { uid: string; email: string }) {
           <button onClick={() => confirm('Delete this address?') && run(db.from('addresses').delete().eq('id', a.id))}>Delete</button></div></div>)}
       {adding ? <AddressForm first={!addrs.length} onSaved={() => { setAdding(false); setMsg('Address saved.'); load() }} onCancel={() => setAdding(false)} /> : <button className="btn" onClick={() => setAdding(true)}>Add address</button>}
     </section>
+    <MyOrders />
     <p role="status">{msg}</p>
   </main>
 }

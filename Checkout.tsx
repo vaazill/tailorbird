@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { db, img, inr, cover, Product } from './lib'
-import { useStore, useSyncing, lines, unit } from './store'
+import { useStore, useSyncing, lines, unit, clearCart } from './store'
 import { useSession, AddressForm, Addr } from './Account'
+
+declare global { interface Window { Razorpay: any } }
 
 export function Checkout({ all }: { all: Product[] }) {
   const session = useSession()
   const syncing = useSyncing()
   const { cart } = useStore()
   const uid = session?.user.id
+  const go = useNavigate()
+  const attempt = useRef({ sig: '', ref: '' })
+  const [busy, setBusy] = useState(false)
+  const [payErr, setPayErr] = useState('')
   const [addrs, setAddrs] = useState<Addr[] | null>(null)
   const [pick, setPick] = useState('')
   const [adding, setAdding] = useState(false)
   const [err, setErr] = useState('')
-  const [soon, setSoon] = useState(false)
   async function load() {
     const { data, error } = await db.from('addresses').select('*').order('created_at')
     if (error) return setErr('Could not load your addresses. Please refresh.')
@@ -27,6 +32,33 @@ export function Checkout({ all }: { all: Product[] }) {
   const rows = lines(cart, all)
   const total = rows.reduce((s, r) => s + (r.p ? unit(r.p) * r.qty : 0), 0)
   const problem = rows.some(r => !r.p || r.qty < r.l.qty)
+  // Prices are recalculated on the server from the database; the browser only says what, and how many.
+  const pay = async () => {
+    setPayErr(''); setBusy(true)
+    const items = rows.map(r => ({ product_id: r.l.id, size: r.l.size, color: r.l.color, qty: r.qty }))
+    const sig = JSON.stringify([pick, items])
+    if (attempt.current.sig !== sig) attempt.current = { sig, ref: crypto.randomUUID() }
+    try {
+      const { data, error } = await db.functions.invoke('payments', { body: { action: 'create', address_id: pick, client_ref: attempt.current.ref, items } })
+      if (error || !data || data.error) throw new Error(data?.error ?? 'Could not start payment. Please try again.')
+      await new Promise<void>((ok, bad) => {
+        if (window.Razorpay) return ok()
+        const s = document.createElement('script')
+        s.src = 'https://checkout.razorpay.com/v1/checkout.js'; s.onload = () => ok(); s.onerror = () => bad(new Error('Could not load the payment window. Check your connection.'))
+        document.body.appendChild(s)
+      })
+      const rz = new window.Razorpay({ key: data.key, order_id: data.rzp_order_id, amount: data.amount, currency: 'INR', name: 'TAILORBIRD',
+        prefill: { name: addrs?.find(a => a.id === pick)?.name, email: session.user.email },
+        handler: async (res: Record<string, string>) => {
+          const v = await db.functions.invoke('payments', { body: { action: 'verify', ...res } })
+          if (v.data?.paid) { clearCart(); go(`/order/${v.data.order_no}`, { replace: true }) }
+          else { setBusy(false); setPayErr('We could not confirm your payment yet. If money was deducted, your order will update automatically. Check My Orders in your account before paying again.') }
+        },
+        modal: { ondismiss: () => { setBusy(false); setPayErr('Payment cancelled. Your cart is saved.') } } })
+      rz.on('payment.failed', () => setPayErr('Payment failed. Please try again or choose another method.'))
+      rz.open()
+    } catch (e) { setBusy(false); setPayErr((e as Error).message) }
+  }
   return <main className="max-w-3xl mx-auto px-5 py-12 space-y-10">
     <h1 className="font-display text-3xl">Checkout</h1>
     <section className="space-y-4"><h2 className="font-display text-2xl">Delivery address</h2>
@@ -46,8 +78,8 @@ export function Checkout({ all }: { all: Product[] }) {
         {p && <p>{inr(unit(p) * qty)}</p>}</div>)}
       {problem && <p role="alert" className="py-3 text-red-700">Some items are unavailable or reduced to the stock left. <Link to="/cart" className="underline">Review your cart</Link></p>}
       <p className="flex justify-between py-5 text-xl"><span>Total</span><span>{inr(total)}</span></p>
-      <button className="btn w-full" disabled={!pick || problem || !total} onClick={() => setSoon(true)}>Continue to payment</button>
-      {soon && <p role="status" className="text-center mt-3">Payments are not available yet. No order has been placed and nothing has been charged.</p>}
+      <button className="btn w-full" disabled={!pick || problem || !total || busy} onClick={pay}>{busy ? 'Please wait…' : 'Pay with Razorpay'}</button>
+      {payErr && <p role="alert" className="text-center mt-3 text-red-700">{payErr}</p>}
       <Link to="/cart" className="block text-center underline mt-5">Back to cart</Link>
     </section>
   </main>

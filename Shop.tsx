@@ -4,6 +4,7 @@ import { db, img, inr, cover, SELECT, Product } from './lib'
 import { useStore } from './store'
 import { Account } from './Account'
 import { Checkout } from './Checkout'
+import { Confirmation } from './Orders'
 import { Heart, Icon, HEART, BAG, AddToCart, Wishlist, Cart } from './Bag'
 
 const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 8c0-4 3.6-6 8-6s8 2 8 6'
@@ -52,7 +53,7 @@ export function Shop() {
     </header>
     {error && !acct && <p className="p-10 text-center">{error}</p>}
     {!all && !error && !acct && <p className="p-10 text-center">Loading…</p>}
-    {acct ? <Account /> : all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname === '/checkout' ? <Checkout all={all} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
+    {acct ? <Account /> : all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname === '/checkout' ? <Checkout all={all} /> : pathname.startsWith('/order/') ? <Confirmation no={decodeURIComponent(pathname.slice(7))} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
       {!v && <section className="bg-black text-white px-6 py-24 sm:py-40">
         <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
         <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>

@@ -26,6 +26,7 @@ export const lines = (cart: Line[], all: Product[]) => cart.map(l => {
   const stock = p?.product_variants.find(v => v.size === l.size && v.color === l.color)?.stock ?? 0
   return { l, p, stock, qty: Math.min(l.qty, stock) }
 })
+export const clearCart = () => write({ ...state, cart: [] })
 export const unit = (p: Product) => Number(p.sale_price ?? p.price)
 const same = (a: Line, b: Omit<Line, 'qty'>) => a.id === b.id && a.size === b.size && a.color === b.color
 export const toggleWish = (id: string) => write({ ...state, wish: state.wish.includes(id) ? state.wish.filter(x => x !== id) : [...state.wish, id] })
