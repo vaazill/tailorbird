@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { db, img, inr, cover, SELECT, Product } from './lib'
 import { useStore } from './store'
+import { Account } from './Account'
 import { Heart, Icon, HEART, BAG, AddToCart, Wishlist, Cart } from './Bag'
 
+const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 8c0-4 3.6-6 8-6s8 2 8 6'
 const nav = [['Home', '/'], ['New Arrivals', '/?v=new'], ['Clothing', '/?v=clothing'], ['Shoes', '/?v=Shoes'], ['Accessories', '/?v=Accessories'], ['Sale', '/?v=sale']]
 
 export function Shop() {
@@ -21,6 +23,7 @@ export function Shop() {
   }, [toast])
   const count = cart.reduce((n, l) => n + l.qty, 0)
   const { pathname, search } = useLocation()
+  const acct = pathname === '/account'
   useEffect(() => {
     db.from('products').select(SELECT).eq('status', 'published').order('created_at', { ascending: false })
       .then(({ data, error }) => error ? setError('The collection could not be loaded. Please refresh.') : (setError(''), setAll(data as unknown as Product[])))
@@ -39,15 +42,16 @@ export function Shop() {
       <div className="relative flex items-center justify-between sm:justify-center">
       <Link to="/" className="font-display text-2xl sm:text-3xl tracking-[0.25em]">TAILORBIRD</Link>
         <div className="flex gap-4 sm:absolute sm:right-0">
+          <Link to="/account" aria-label="Account"><Icon d={PERSON} /></Link>
           <Link to="/wishlist" aria-label={`Wishlist, ${wish.length} saved`} className="flex items-center gap-1"><Icon d={HEART} />{wish.length || ''}</Link>
           <Link to="/cart" aria-label={`Cart, ${count} items`} className="flex items-center gap-1"><Icon d={BAG} />{count}</Link>
         </div>
       </div>
       <nav className="mt-4 flex gap-6 overflow-x-auto whitespace-nowrap sm:justify-center">{nav.map(([n, to]) => <Link key={n} to={to}>{n}</Link>)}</nav>
     </header>
-    {error && <p className="p-10 text-center">{error}</p>}
-    {!all && !error && <p className="p-10 text-center">Loading…</p>}
-    {all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
+    {error && !acct && <p className="p-10 text-center">{error}</p>}
+    {!all && !error && !acct && <p className="p-10 text-center">Loading…</p>}
+    {acct ? <Account /> : all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
       {!v && <section className="bg-black text-white px-6 py-24 sm:py-40">
         <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
         <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>
