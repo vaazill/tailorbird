@@ -1,22 +1,50 @@
 import { FormEvent, useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { db } from './lib'
 
-type Addr = { id: string; name: string; phone: string; line1: string; street: string; city: string; state: string; pin: string; country: string; is_default: boolean }
+export type Addr = { id: string; name: string; phone: string; line1: string; street: string; city: string; state: string; pin: string; country: string; is_default: boolean }
 const fields: [string, string, string?][] = [['name', 'Full name'], ['phone', 'Mobile number (10 digits)', '[6-9][0-9]{9}'], ['line1', 'House or apartment'], ['street', 'Street address'], ['city', 'City'], ['state', 'State'], ['pin', 'PIN code', '[1-9][0-9]{5}'], ['country', 'Country']]
 
-export function Account() {
-  const [session, setSession] = useState<Session | null | undefined>(undefined)
+export function useSession() {
+  const [s, setS] = useState<Session | null | undefined>(undefined)
   useEffect(() => {
-    db.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = db.auth.onAuthStateChange((_e, s) => setSession(s))
+    db.auth.getSession().then(({ data }) => setS(data.session))
+    const { data } = db.auth.onAuthStateChange((_e, x) => setS(x))
     return () => data.subscription.unsubscribe()
   }, [])
-  if (session === undefined) return <p className="p-10 text-center">Loading…</p>
-  return session ? <Profile uid={session.user.id} email={session.user.email ?? ''} /> : <Entry />
+  return s
 }
 
-function Entry() {
+export function Account() {
+  const session = useSession()
+  const go = useNavigate()
+  const [params] = useSearchParams()
+  const next = params.get('next') === '/checkout' ? '/checkout' : null // allow-list: no open redirects
+  useEffect(() => { if (session && next) go(next, { replace: true }) }, [session, next])
+  if (session === undefined || (session && next)) return <p className="p-10 text-center">Loading…</p>
+  return session ? <Profile uid={session.user.id} email={session.user.email ?? ''} /> : <Entry next={next} />
+}
+
+export function AddressForm({ first, onSaved, onCancel }: { first: boolean; onSaved: () => void; onCancel: () => void }) {
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    setBusy(true); setMsg('')
+    const { error } = await db.from('addresses').insert({ ...Object.fromEntries(fields.map(([n]) => [n, String(f.get(n)).trim()])), is_default: first })
+    setBusy(false)
+    if (error) setMsg(error.message); else onSaved()
+  }
+  return <form onSubmit={save} className="space-y-3">
+    {fields.map(([n, ph, pat]) => <input key={n} name={n} placeholder={ph} pattern={pat} defaultValue={n === 'country' ? 'India' : ''} required />)}
+    <div className="flex gap-4"><button className="btn" disabled={busy}>Save address</button><button type="button" className="underline" onClick={onCancel}>Cancel</button></div>
+    <p role="alert" className="text-sm">{msg}</p>
+  </form>
+}
+
+function Entry({ next }: { next: string | null }) {
   const [up, setUp] = useState(false)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,7 +58,7 @@ function Entry() {
       const { error } = await db.auth.signInWithPassword({ email, password })
       if (error) setMsg(error.message)
     } else {
-      const { data, error } = await db.auth.signUp({ email, password, options: { data: { full_name: String(f.get('name')).trim() }, emailRedirectTo: `${location.origin}/account` } })
+      const { data, error } = await db.auth.signUp({ email, password, options: { data: { full_name: String(f.get('name')).trim() }, emailRedirectTo: `${location.origin}/account${next ? `?next=${encodeURIComponent(next)}` : ''}` } })
       if (error) setMsg(error.message)
       else if (!data.session) setMsg('Check your email to confirm your account, then sign in.')
     }
@@ -38,6 +66,7 @@ function Entry() {
   }
   return <form onSubmit={submit} className="max-w-sm mx-auto px-6 py-20 space-y-5">
     <h1 className="font-display text-3xl">{up ? 'Create account' : 'Sign in'}</h1>
+    {next && <p className="text-sm">Sign in or register to continue to checkout. Your cart is saved.</p>}
     {up && <input name="name" placeholder="Full name" required />}
     <input name="email" type="email" placeholder="Email" autoComplete="email" required />
     <input name="password" type="password" placeholder="Password" autoComplete={up ? 'new-password' : 'current-password'} required />
@@ -69,12 +98,6 @@ function Profile({ uid, email }: { uid: string; email: string }) {
     const f = new FormData(e.currentTarget)
     run(db.from('profiles').update({ full_name: String(f.get('full_name')).trim(), phone: String(f.get('phone')).trim() }).eq('id', uid), 'Saved.')
   }
-  async function addAddr(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    const row = { ...Object.fromEntries(fields.map(([n]) => [n, String(f.get(n)).trim()])), is_default: addrs.length === 0 }
-    if (await run(db.from('addresses').insert(row), 'Address saved.')) setAdding(false)
-  }
   async function makeDefault(id: string) {
     if (await run(db.from('addresses').update({ is_default: false }).eq('user_id', uid))) run(db.from('addresses').update({ is_default: true }).eq('id', id))
   }
@@ -94,10 +117,7 @@ function Profile({ uid, email }: { uid: string; email: string }) {
         <p className="text-sm">{a.line1}, {a.street}, {a.city}, {a.state} {a.pin}, {a.country}. {a.phone}</p>
         <div className="flex gap-5 underline text-sm mt-2">{!a.is_default && <button onClick={() => makeDefault(a.id)}>Make default</button>}
           <button onClick={() => confirm('Delete this address?') && run(db.from('addresses').delete().eq('id', a.id))}>Delete</button></div></div>)}
-      {adding ? <form onSubmit={addAddr} className="space-y-3">
-        {fields.map(([n, ph, pat]) => <input key={n} name={n} placeholder={ph} pattern={pat} defaultValue={n === 'country' ? 'India' : ''} required />)}
-        <div className="flex gap-4"><button className="btn">Save address</button><button type="button" className="underline" onClick={() => setAdding(false)}>Cancel</button></div>
-      </form> : <button className="btn" onClick={() => setAdding(true)}>Add address</button>}
+      {adding ? <AddressForm first={!addrs.length} onSaved={() => { setAdding(false); setMsg('Address saved.'); load() }} onCancel={() => setAdding(false)} /> : <button className="btn" onClick={() => setAdding(true)}>Add address</button>}
     </section>
     <p role="status">{msg}</p>
   </main>

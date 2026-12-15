@@ -21,6 +21,7 @@ select id, 'admin' from auth.users where email = 'YOUR_EMAIL';
 Note: photo files are reachable by anyone who has their exact link, including photos of drafts.
 
 ## Customer accounts
+0. Authentication > URL Configuration > Redirect URLs: add `https://YOUR-SITE.netlify.app/**` so confirmation emails can return customers to checkout.
 1. In Supabase SQL Editor, run all of `accounts.sql` once.
 2. Authentication: make sure sign-ups are ON (customers register themselves; they never get admin access).
 3. Authentication > URL Configuration: set Site URL to your Netlify address, so confirmation emails link back to your store.

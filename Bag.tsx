@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { img, inr, cover, Product } from './lib'
-import { useStore, addToCart, setQty, toggleWish, unit } from './store'
+import { useStore, addToCart, setQty, toggleWish, unit, lines } from './store'
 
 type Notify = (m: string) => void
 export const HEART = 'M12 20s-8-4.9-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6.1-8 11-8 11z'
@@ -61,13 +61,9 @@ export function Wishlist({ all, notify }: { all: Product[]; notify: Notify }) {
 
 export function Cart({ all }: { all: Product[] }) {
   const { cart } = useStore()
-  const [soon, setSoon] = useState(false)
+  const go = useNavigate()
   if (!cart.length) return <Empty title="Your cart is empty." />
-  const rows = cart.map(l => {
-    const p = all.find(x => x.id === l.id)
-    const stock = p?.product_variants.find(v => v.size === l.size && v.color === l.color)?.stock ?? 0
-    return { l, p, stock, qty: Math.min(l.qty, stock) }
-  })
+  const rows = lines(cart, all)
   const total = rows.reduce((s, r) => s + (r.p ? unit(r.p) * r.qty : 0), 0)
   return <main className="max-w-3xl mx-auto px-5 py-12">
     <h1 className="font-display text-3xl mb-6">Cart</h1>
@@ -88,8 +84,7 @@ export function Cart({ all }: { all: Product[] }) {
       {p && <p>{inr(unit(p) * qty)}</p>}
     </div>)}
     <p className="flex justify-between py-6 text-xl"><span>Total</span><span>{inr(total)}</span></p>
-    <button className="btn w-full" disabled={!total} onClick={() => setSoon(true)}>Proceed to Checkout</button>
-    {soon && <p role="status" className="text-center mt-3">Checkout coming soon. No order has been placed.</p>}
+    <button className="btn w-full" disabled={!total} onClick={() => go('/checkout')}>Proceed to Checkout</button>
     <Link to="/" className="block text-center underline mt-5">Continue Shopping</Link>
   </main>
 }
