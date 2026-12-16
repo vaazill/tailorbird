@@ -4,6 +4,7 @@ import { db, img, inr, cover, SELECT, Product } from './lib'
 import { useStore } from './store'
 import { Account } from './Account'
 import { Checkout } from './Checkout'
+import { PAGES, InfoPage, FOOTER } from './Pages'
 import { Confirmation } from './Orders'
 import { Heart, Icon, HEART, BAG, AddToCart, Wishlist, Cart } from './Bag'
 
@@ -25,7 +26,10 @@ export function Shop() {
   }, [toast])
   const count = cart.reduce((n, l) => n + l.qty, 0)
   const { pathname, search } = useLocation()
+  useEffect(() => window.scrollTo(0, 0), [pathname])
   const acct = pathname === '/account'
+  const page = PAGES[pathname]
+  const solo = acct || !!page
   useEffect(() => {
     db.from('products').select(SELECT).eq('status', 'published').order('created_at', { ascending: false })
       .then(({ data, error }) => error ? setError('The collection could not be loaded. Please refresh.') : (setError(''), setAll(data as unknown as Product[])))
@@ -51,9 +55,9 @@ export function Shop() {
       </div>
       <nav className="mt-4 flex gap-6 overflow-x-auto whitespace-nowrap sm:justify-center">{nav.map(([n, to]) => <Link key={n} to={to}>{n}</Link>)}</nav>
     </header>
-    {error && !acct && <p className="p-10 text-center">{error}</p>}
-    {!all && !error && !acct && <p className="p-10 text-center">Loading…</p>}
-    {acct ? <Account /> : all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname === '/checkout' ? <Checkout all={all} /> : pathname.startsWith('/order/') ? <Confirmation no={decodeURIComponent(pathname.slice(7))} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
+    {error && !solo && <p className="p-10 text-center">{error}</p>}
+    {!all && !error && !solo && <p className="p-10 text-center">Loading…</p>}
+    {acct ? <Account /> : page ? <InfoPage page={page} /> : all && (pathname === '/wishlist' ? <Wishlist all={all} notify={setToast} /> : pathname === '/cart' ? <Cart all={all} /> : pathname === '/checkout' ? <Checkout all={all} /> : pathname.startsWith('/order/') ? <Confirmation no={decodeURIComponent(pathname.slice(7))} /> : pathname.startsWith('/product/') ? (product ? <Detail key={product.id} p={product} notify={setToast} /> : <p className="p-20 text-center">This piece is no longer available.</p>) : <main>
       {!v && <section className="bg-black text-white px-6 py-24 sm:py-40">
         <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
         <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>
@@ -72,7 +76,11 @@ export function Shop() {
           </Link><Heart id={p.id} notify={setToast} className="absolute top-2 right-2 bg-white/80" /></div>)}</div>}
       </section>
     </main>)}
-    <footer className="bg-coal text-white text-center py-14 font-display tracking-[0.25em]">TAILORBIRD</footer>
+    <footer className="bg-coal text-white px-5 py-14 text-center">
+      <p className="font-display tracking-[0.25em] text-xl">TAILORBIRD</p>
+      <nav className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">{FOOTER.map(([n, to]) => <Link key={to} to={to}>{n}</Link>)}</nav>
+      <p className="mt-6 text-xs opacity-60">© {new Date().getFullYear()} TAILORBIRD</p>
+    </footer>
     <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap bg-black text-white px-6 py-3 pointer-events-none transition-opacity ${toast ? 'opacity-100' : 'opacity-0'}`}>{toast}</div>
   </>
 }
