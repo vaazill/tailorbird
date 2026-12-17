@@ -31,7 +31,7 @@ export function Dashboard() {
   const [cats, setCats] = useState<{ id: string; name: string; image_path?: string | null; position?: number; active?: boolean }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
-  const [tab, setTab] = useState<'products' | 'orders' | 'categories'>('products')
+  const [tab, setTab] = useState<'products' | 'orders' | 'categories' | 'store'>('products')
   const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as unknown as Product[]))
   useEffect(() => {
     db.rpc('is_admin').then(({ data }) => {
@@ -53,8 +53,9 @@ export function Dashboard() {
   }
   if (!ok) return <p className="p-10">Checking access…</p>
   if (edit) return <Editor p={edit === 'new' ? null : edit} cats={cats} done={() => { setEdit(null); load() }} />
-  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button></p>
+  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button><button onClick={() => setTab('store')}>Store settings</button></p>
   if (tab === 'categories') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Categories</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CategoryManager onChanged={() => db.from('categories').select('id,name,image_path,position,active').order('position').then(r => setCats(r.data ?? []))} /></main>
+  if (tab === 'store') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Store settings</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<StoreSettings cats={cats} /></main>
   if (tab === 'orders') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Orders</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<AdminOrders /></main>
   const low = items.filter(p => p.product_variants.some(v => v.stock <= 3))
   return <main className="max-w-4xl mx-auto p-5 space-y-6">
@@ -73,6 +74,61 @@ export function Dashboard() {
         <button onClick={() => remove(p)}>Delete</button></div>
     </div>)}
   </main>
+}
+
+function StoreSettings({ cats }: { cats: { id: string; name: string }[] }) {
+  const [banner, setBanner] = useState<{ image_path: string | null; active: boolean } | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [enabled, setEnabled] = useState<string[]>([])
+  useEffect(() => {
+    db.from('store_settings').select('sale_banner_path,sale_banner_active').eq('id', 1).maybeSingle().then(({ data, error }) => {
+      if (error) setMsg(error.message)
+      if (data) setBanner({ image_path: data.sale_banner_path, active: data.sale_banner_active })
+      else setBanner({ image_path: null, active: false })
+    })
+    db.from('category_filter_settings').select('category_id,filter_key,enabled').then(({ data, error }) => {
+      if (error) setMsg(error.message)
+      setEnabled((data ?? []).filter(x => x.enabled).map(x => `${x.category_id}:${x.filter_key}`))
+    })
+  }, [])
+  async function saveBanner() {
+    setBusy(true); setMsg('')
+    try {
+      let path = banner?.image_path ?? null
+      if (file) {
+        const ext = file.name.split('.').pop() || 'jpg'
+        const next = `sale/${crypto.randomUUID()}.${ext}`
+        const { error } = await db.storage.from('store-banners').upload(next, file, { contentType: file.type })
+        if (error) throw error
+        path = next
+      }
+      const { error } = await db.from('store_settings').upsert({ id:  1, sale_banner_path: path, sale_banner_active: banner?.active ?? false })
+      if (error) throw error
+      if (file && banner?.image_path) await db.storage.from('store-banners').remove([banner.image_path])
+      setBanner({ image_path: path, active: banner?.active ?? false }); setFile(null); setMsg('Saved')
+    } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
+  }
+  async function saveFilter(categoryId: string, key: string, checked: boolean) {
+    const k = `${categoryId}:${key}`
+    const next = checked ? [...enabled, k] : enabled.filter(x => x !== k)
+    setEnabled(next)
+    const { error } = await db.from('category_filter_settings').upsert({ category_id: categoryId, filter_key: key, enabled: checked }, { onConflict: 'category_id,filter_key' })
+    if (error) { setMsg(error.message); setEnabled(enabled) }
+  }
+  const filters = [['size','Size'],['color','Colour'],['material','Fabric'],['availability','Availability']] as const
+  return <section className="space-y-8">
+    <div className="space-y-3"><h2 className="font-display text-2xl">Sale banner</h2><p className="text-sm opacity-70">Upload one image and choose whether it appears on the homepage.</p>
+      {banner?.image_path && <img src={db.storage.from('store-banners').getPublicUrl(banner.image_path).data.publicUrl} className="w-full max-h-64 object-cover" alt="Sale banner" />}
+      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+      <label className="flex items-center gap-2"><input type="checkbox" checked={banner?.active ?? false} onChange={e => setBanner(b => ({ image_path: b?.image_path ?? null, active: e.target.checked }))} />Show sale banner</label>
+      <button className="btn" disabled={busy || (!file && !banner)} onClick={saveBanner}>{busy ? 'Saving…' : 'Save banner'}</button>
+    </div>
+    <div className="space-y-3"><h2 className="font-display text-2xl">Category filters</h2><p className="text-sm opacity-70">Choose which simple filters customers can use in each category.</p>
+      {cats.map(c => <div key={c.id} className="border-b border-black/10 py-3"><h3 className="font-medium mb-2">{c.name}</h3><div className="flex flex-wrap gap-4">{filters.map(([key,label]) => <label key={key} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={enabled.includes(`${c.id}:${key}`)} onChange={e => saveFilter(c.id,key,e.target.checked)} />{label}</label>)}</div></div>)}
+    </div>{msg && <p role="status" className="text-sm">{msg}</p>}
+  </section>
 }
 
 type Category = { id: string; name: string; image_path: string | null; position: number; active: boolean }
