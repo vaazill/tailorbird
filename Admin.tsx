@@ -76,15 +76,31 @@ export function Dashboard() {
   </main>
 }
 
+type HomeSectionKey = 'hero' | 'categories' | 'featured' | 'new_arrivals' | 'best_sellers' | 'editorial' | 'instagram'
+type HomeSection = { active: boolean; heading: string; text: string; button: string; link: string; image_path: string | null }
+type HomeConfig = Record<HomeSectionKey, HomeSection>
+const HOME_DEFAULTS: HomeConfig = {
+  hero: { active: true, heading: 'Cut with intention.', text: '', button: 'Shop now', link: '/?v=new', image_path: null },
+  categories: { active: true, heading: 'Shop by category', text: '', button: '', link: '', image_path: null },
+  featured: { active: true, heading: 'Featured collections', text: 'Discover the edit.', button: 'Explore', link: '/?v=clothing', image_path: null },
+  new_arrivals: { active: true, heading: 'New arrivals', text: 'The latest pieces from Tailorbird.', button: 'Shop new arrivals', link: '/?v=new', image_path: null },
+  best_sellers: { active: false, heading: 'Best sellers', text: '', button: 'Shop now', link: '/?v=clothing', image_path: null },
+  editorial: { active: false, heading: 'The Tailorbird edit', text: 'A considered approach to everyday dressing.', button: 'Discover more', link: '/?v=clothing', image_path: null },
+  instagram: { active: false, heading: 'Follow Tailorbird', text: 'See what we are wearing.', button: 'Visit Instagram', link: 'https://instagram.com/', image_path: null }
+}
+const HOME_LABELS: Record<HomeSectionKey, string> = { hero: 'Hero banner', categories: 'Shop by categories', featured: 'Featured collections', new_arrivals: 'New arrivals', best_sellers: 'Best sellers', editorial: 'Editorial / style', instagram: 'Social / Instagram' }
 function StoreSettings({ cats }: { cats: { id: string; name: string }[] }) {
   const [banner, setBanner] = useState<{ image_path: string | null; active: boolean } | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [home, setHome] = useState<HomeConfig>(HOME_DEFAULTS)
+  const [homeFiles, setHomeFiles] = useState<Partial<Record<HomeSectionKey, File>>>({})
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   useEffect(() => {
-    db.from('store_settings').select('sale_banner_path,sale_banner_active').eq('id', 1).maybeSingle().then(({ data, error }) => {
+    db.from('store_settings').select('sale_banner_path,sale_banner_active,homepage_sections').eq('id', 1).maybeSingle().then(({ data, error }) => {
       if (error) setMsg(error.message)
       setBanner(data ? { image_path: data.sale_banner_path, active: data.sale_banner_active } : { image_path: null, active: false })
+      if (data?.homepage_sections) setHome({ ...HOME_DEFAULTS, ...data.homepage_sections })
     })
   }, [])
   async function saveBanner() {
@@ -104,12 +120,43 @@ function StoreSettings({ cats }: { cats: { id: string; name: string }[] }) {
       setBanner({ image_path: path, active: banner?.active ?? false }); setFile(null); setMsg('Sale banner saved.')
     } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
   }
+  function updateHome(key: HomeSectionKey, patch: Partial<HomeSection>) { setHome(current => ({ ...current, [key]: { ...current[key], ...patch } })) }
+  async function saveHome() {
+    setBusy(true); setMsg('')
+    const uploaded: string[] = []
+    try {
+      const next = { ...home }
+      for (const [key, imageFile] of Object.entries(homeFiles) as [HomeSectionKey, File][]) {
+        const ext = imageFile.name.split('.').pop()?.toLowerCase() || 'jpg'
+        const path = `homepage/${key}/${crypto.randomUUID()}.${ext}`
+        const { error } = await db.storage.from('store-banners').upload(path, imageFile, { contentType: imageFile.type })
+        if (error) throw error
+        uploaded.push(path); next[key] = { ...next[key], image_path: path }
+      }
+      const { error } = await db.from('store_settings').upsert({ id: 1, homepage_sections: next })
+      if (error) throw error
+      setHome(next); setHomeFiles({}); setMsg('Homepage settings saved.')
+    } catch (e) {
+      if (uploaded.length) await db.storage.from('store-banners').remove(uploaded)
+      setMsg((e as Error).message)
+    } finally { setBusy(false) }
+  }
   return <section className="space-y-10">
     <div className="space-y-3"><h2 className="font-display text-2xl">Sale banner</h2><p className="text-sm opacity-70">Upload an image and choose whether it appears on the homepage.</p>
       {banner?.image_path && <img src={db.storage.from('store-banners').getPublicUrl(banner.image_path).data.publicUrl} className="w-full max-h-64 object-cover" alt="Sale banner" />}
       <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} />
       <label className="flex items-center gap-2"><input type="checkbox" checked={banner?.active ?? false} onChange={e => setBanner(b => ({ image_path: b?.image_path ?? null, active: e.target.checked }))} />Show sale banner</label>
       <button className="btn" disabled={busy || !banner} onClick={saveBanner}>{busy ? 'Saving…' : 'Save banner'}</button>
+    </div>
+    <div className="space-y-4 border-t border-black/10 pt-8"><div><h2 className="font-display text-2xl">Homepage sections</h2><p className="text-sm opacity-70">Edit the fixed sections on the homepage. Turn sections on or off, change text and replace images.</p></div>
+      {(Object.keys(HOME_LABELS) as HomeSectionKey[]).map(key => <article key={key} className="border border-black/15 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3"><h3 className="font-medium">{HOME_LABELS[key]}</h3><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={home[key].active} onChange={e => updateHome(key, { active: e.target.checked })}/>Enabled</label></div>
+        <input aria-label={`${HOME_LABELS[key]} heading`} placeholder="Heading" value={home[key].heading} onChange={e => updateHome(key, { heading: e.target.value })}/>
+        <textarea aria-label={`${HOME_LABELS[key]} text`} rows={2} placeholder="Supporting text (optional)" value={home[key].text} onChange={e => updateHome(key, { text: e.target.value })}/>
+        {key !== 'categories' && <><input placeholder="Button label (optional)" value={home[key].button} onChange={e => updateHome(key, { button: e.target.value })}/><input placeholder="Button link (e.g. /?v=new)" value={home[key].link} onChange={e => updateHome(key, { link: e.target.value })}/><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setHomeFiles(current => ({ ...current, [key]: e.target.files?.[0] }))}/>
+          {homeFiles[key] ? <p className="text-xs">New image selected: {homeFiles[key]?.name}</p> : home[key].image_path ? <img src={db.storage.from('store-banners').getPublicUrl(home[key].image_path).data.publicUrl} alt="Section preview" className="w-full max-h-48 object-cover"/> : null}</>}
+      </article>)}
+      <button className="btn" disabled={busy} onClick={saveHome}>{busy ? 'Saving…' : 'Save homepage settings'}</button>
     </div>
     <FilterManager cats={cats} />
     {msg && <p role="status" className="text-sm">{msg}</p>}
