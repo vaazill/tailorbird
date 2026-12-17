@@ -28,16 +28,16 @@ export function Dashboard() {
   const go = useNavigate()
   const [ok, setOk] = useState(false)
   const [items, setItems] = useState<Product[]>([])
-  const [cats, setCats] = useState<{ id: string; name: string }[]>([])
+  const [cats, setCats] = useState<{ id: string; name: string; description?: string; image_path?: string | null; position?: number; active?: boolean }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
-  const [tab, setTab] = useState<'products' | 'orders'>('products')
+  const [tab, setTab] = useState<'products' | 'orders' | 'categories'>('products')
   const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as unknown as Product[]))
   useEffect(() => {
     db.rpc('is_admin').then(({ data }) => {
       if (!data) return go('/admin/login')
       setOk(true); load()
-      db.from('categories').select('id,name').order('position').then(r => setCats(r.data ?? []))
+      db.from('categories').select('id,name,description,image_path,position,active').order('position').then(r => setCats(r.data ?? []))
     })
   }, [])
   async function toggle(p: Product) {
@@ -53,7 +53,8 @@ export function Dashboard() {
   }
   if (!ok) return <p className="p-10">Checking access…</p>
   if (edit) return <Editor p={edit === 'new' ? null : edit} cats={cats} done={() => { setEdit(null); load() }} />
-  const nav = <p className="flex gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('orders')}>Orders</button></p>
+  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button></p>
+  if (tab === 'categories') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Categories</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CategoryManager onChanged={() => db.from('categories').select('id,name,description,image_path,position,active').order('position').then(r => setCats(r.data ?? []))} /></main>
   if (tab === 'orders') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Orders</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<AdminOrders /></main>
   const low = items.filter(p => p.product_variants.some(v => v.stock <= 3))
   return <main className="max-w-4xl mx-auto p-5 space-y-6">
@@ -72,6 +73,78 @@ export function Dashboard() {
         <button onClick={() => remove(p)}>Delete</button></div>
     </div>)}
   </main>
+}
+
+type Category = { id: string; name: string; description: string | null; image_path: string | null; position: number; active: boolean }
+function CategoryManager({ onChanged }: { onChanged: () => void }) {
+  const [rows, setRows] = useState<Category[]>([])
+  const [editing, setEditing] = useState<Category | null>(null)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [position, setPosition] = useState(0)
+  const [active, setActive] = useState(true)
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function load() {
+    const { data, error } = await db.from('categories').select('id,name,description,image_path,position,active').order('position').order('name')
+    if (error) setMsg(error.message); else setRows((data ?? []) as Category[])
+  }
+  useEffect(() => { load() }, [])
+  function reset() { setEditing(null); setName(''); setDescription(''); setPosition(rows.length); setActive(true); setFile(null); setMsg('') }
+  function start(c: Category) { setEditing(c); setName(c.name); setDescription(c.description ?? ''); setPosition(c.position ?? 0); setActive(c.active ?? true); setFile(null); setMsg('') }
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setMsg('')
+    let uploaded: string | null = null
+    try {
+      const id = editing?.id ?? crypto.randomUUID()
+      let image_path = editing?.image_path ?? null
+      if (file) {
+        const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+        uploaded = `${id}/${crypto.randomUUID()}.${ext}`
+        const { error } = await db.storage.from('categories').upload(uploaded, file, { upsert: false, contentType: file.type })
+        if (error) throw error
+        image_path = uploaded
+      }
+      const payload = { name: name.trim(), description: description.trim(), position: Math.max(0, position), active, image_path }
+      const result = editing ? await db.from('categories').update(payload).eq('id', id) : await db.from('categories').insert({ id, ...payload })
+      if (result.error) throw result.error
+      if (file && editing?.image_path) await db.storage.from('categories').remove([editing.image_path])
+      await load(); onChanged(); reset()
+    } catch (err) {
+      if (uploaded) await db.storage.from('categories').remove([uploaded])
+      setMsg((err as Error).message)
+    } finally { setBusy(false) }
+  }
+  async function toggle(c: Category) {
+    const { error } = await db.from('categories').update({ active: !c.active }).eq('id', c.id)
+    if (error) setMsg(error.message); else { await load(); onChanged() }
+  }
+  async function remove(c: Category) {
+    if (!confirm(`Delete category “${c.name}”? Products assigned to it will prevent deletion.`)) return
+    const { error } = await db.from('categories').delete().eq('id', c.id)
+    if (error) setMsg(error.message)
+    else { if (c.image_path) await db.storage.from('categories').remove([c.image_path]); await load(); onChanged() }
+  }
+  const imageUrl = (path: string | null) => path ? db.storage.from('categories').getPublicUrl(path).data.publicUrl : ''
+  return <section className="space-y-6">
+    <div className="flex items-center justify-between"><div><h2 className="font-display text-2xl">Manage categories</h2><p className="text-sm opacity-70">Create and organise the categories shown in your store.</p></div><button className="btn" onClick={reset}>Add category</button></div>
+    <form onSubmit={save} className="border border-black/15 p-4 space-y-3">
+      <h3 className="font-medium">{editing ? 'Edit category' : 'New category'}</h3>
+      <input aria-label="Category name" placeholder="Category name" value={name} onChange={e => setName(e.target.value)} required />
+      <textarea aria-label="Description" placeholder="Short description (optional)" value={description} onChange={e => setDescription(e.target.value)} rows={2} />
+      <label className="block text-sm">Category image (optional)<input className="mt-2" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
+      {editing?.image_path && !file && <img src={imageUrl(editing.image_path)} alt={editing.name} className="w-24 h-24 object-cover" />}
+      <div className="grid grid-cols-2 gap-4"><label className="text-sm">Display order<input type="number" min="0" value={position} onChange={e => setPosition(Number(e.target.value))} /></label><label className="flex items-center pt-6"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />Visible in store</label></div>
+      <div className="flex gap-4"><button className="btn" disabled={busy || !name.trim()}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create category'}</button>{editing && <button type="button" className="underline" onClick={reset}>Cancel</button>}</div>
+      {msg && <p role="alert" className="text-sm">{msg}</p>}
+    </form>
+    <div className="space-y-3">{rows.map(c => <article key={c.id} className="flex items-center gap-3 border-b border-black/10 pb-3">
+      {c.image_path ? <img src={imageUrl(c.image_path)} alt="" className="w-16 h-16 object-cover" /> : <div className="w-16 h-16 bg-black/5 flex items-center justify-center text-xs">No image</div>}
+      <div className="min-w-0 flex-1"><p className="font-medium">{c.name}</p><p className="text-xs opacity-60">Order {c.position} · {c.active ? 'Visible' : 'Hidden'}</p></div>
+      <div className="flex flex-wrap gap-3 text-sm underline"><button onClick={() => start(c)}>Edit</button><button onClick={() => toggle(c)}>{c.active ? 'Disable' : 'Enable'}</button><button onClick={() => remove(c)}>Delete</button></div>
+    </article>)}</div>
+  </section>
 }
 
 function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name: string }[]; done: () => void }) {
