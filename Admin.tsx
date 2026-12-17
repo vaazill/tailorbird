@@ -28,7 +28,7 @@ export function Dashboard() {
   const go = useNavigate()
   const [ok, setOk] = useState(false)
   const [items, setItems] = useState<Product[]>([])
-  const [cats, setCats] = useState<{ id: string; name: string; description?: string; image_path?: string | null; position?: number; active?: boolean }[]>([])
+  const [cats, setCats] = useState<{ id: string; name: string; image_path?: string | null; position?: number; active?: boolean }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
   const [tab, setTab] = useState<'products' | 'orders' | 'categories'>('products')
@@ -37,7 +37,7 @@ export function Dashboard() {
     db.rpc('is_admin').then(({ data }) => {
       if (!data) return go('/admin/login')
       setOk(true); load()
-      db.from('categories').select('id,name,description,image_path,position,active').order('position').then(r => setCats(r.data ?? []))
+      db.from('categories').select('id,name,image_path,position,active').order('position').then(r => setCats(r.data ?? []))
     })
   }, [])
   async function toggle(p: Product) {
@@ -54,7 +54,7 @@ export function Dashboard() {
   if (!ok) return <p className="p-10">Checking access…</p>
   if (edit) return <Editor p={edit === 'new' ? null : edit} cats={cats} done={() => { setEdit(null); load() }} />
   const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button></p>
-  if (tab === 'categories') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Categories</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CategoryManager onChanged={() => db.from('categories').select('id,name,description,image_path,position,active').order('position').then(r => setCats(r.data ?? []))} /></main>
+  if (tab === 'categories') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Categories</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CategoryManager onChanged={() => db.from('categories').select('id,name,image_path,position,active').order('position').then(r => setCats(r.data ?? []))} /></main>
   if (tab === 'orders') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Orders</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<AdminOrders /></main>
   const low = items.filter(p => p.product_variants.some(v => v.stock <= 3))
   return <main className="max-w-4xl mx-auto p-5 space-y-6">
@@ -75,24 +75,23 @@ export function Dashboard() {
   </main>
 }
 
-type Category = { id: string; name: string; description: string | null; image_path: string | null; position: number; active: boolean }
+type Category = { id: string; name: string; image_path: string | null; position: number; active: boolean }
 function CategoryManager({ onChanged }: { onChanged: () => void }) {
   const [rows, setRows] = useState<Category[]>([])
   const [editing, setEditing] = useState<Category | null>(null)
   const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
   const [position, setPosition] = useState(0)
   const [active, setActive] = useState(true)
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   async function load() {
-    const { data, error } = await db.from('categories').select('id,name,description,image_path,position,active').order('position').order('name')
+    const { data, error } = await db.from('categories').select('id,name,image_path,position,active').order('position').order('name')
     if (error) setMsg(error.message); else setRows((data ?? []) as Category[])
   }
   useEffect(() => { load() }, [])
-  function reset() { setEditing(null); setName(''); setDescription(''); setPosition(rows.length); setActive(true); setFile(null); setMsg('') }
-  function start(c: Category) { setEditing(c); setName(c.name); setDescription(c.description ?? ''); setPosition(c.position ?? 0); setActive(c.active ?? true); setFile(null); setMsg('') }
+  function reset() { setEditing(null); setName(''); setPosition(rows.length); setActive(true); setFile(null); setMsg('') }
+  function start(c: Category) { setEditing(c); setName(c.name); setPosition(c.position ?? 0); setActive(c.active ?? true); setFile(null); setMsg('') }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setMsg('')
     let uploaded: string | null = null
@@ -106,7 +105,7 @@ function CategoryManager({ onChanged }: { onChanged: () => void }) {
         if (error) throw error
         image_path = uploaded
       }
-      const payload = { name: name.trim(), description: description.trim(), position: Math.max(0, position), active, image_path }
+      const payload = { name: name.trim(), position: Math.max(0, position), active, image_path }
       const result = editing ? await db.from('categories').update(payload).eq('id', id) : await db.from('categories').insert({ id, ...payload })
       if (result.error) throw result.error
       if (file && editing?.image_path) await db.storage.from('categories').remove([editing.image_path])
@@ -132,7 +131,6 @@ function CategoryManager({ onChanged }: { onChanged: () => void }) {
     <form onSubmit={save} className="border border-black/15 p-4 space-y-3">
       <h3 className="font-medium">{editing ? 'Edit category' : 'New category'}</h3>
       <input aria-label="Category name" placeholder="Category name" value={name} onChange={e => setName(e.target.value)} required />
-      <textarea aria-label="Description" placeholder="Short description (optional)" value={description} onChange={e => setDescription(e.target.value)} rows={2} />
       <label className="block text-sm">Category image (optional)<input className="mt-2" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
       {editing?.image_path && !file && <img src={imageUrl(editing.image_path)} alt={editing.name} className="w-24 h-24 object-cover" />}
       <div className="grid grid-cols-2 gap-4"><label className="text-sm">Display order<input type="number" min="0" value={position} onChange={e => setPosition(Number(e.target.value))} /></label><label className="flex items-center pt-6"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />Visible in store</label></div>

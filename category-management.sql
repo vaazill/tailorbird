@@ -1,8 +1,7 @@
 -- Tailorbird category management extension.
--- Safe to run on the existing schema: adds columns only when missing.
+-- Minimal category management extension: name remains the category label; adds image and visibility fields only.
 
 alter table public.categories
-  add column if not exists description text not null default '',
   add column if not exists image_path text,
   add column if not exists active boolean not null default true;
 
