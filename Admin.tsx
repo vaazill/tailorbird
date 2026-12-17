@@ -84,7 +84,7 @@ const HOME_DEFAULTS: HomeConfig = {
   categories: { active: true, heading: 'Shop by category', text: '', button: '', link: '', image_path: null },
   featured: { active: true, heading: 'Featured collections', text: 'Discover the edit.', button: 'Explore', link: '/?v=clothing', image_path: null },
   new_arrivals: { active: true, heading: 'New arrivals', text: 'The latest pieces from Tailorbird.', button: 'Shop new arrivals', link: '/?v=new', image_path: null },
-  best_sellers: { active: false, heading: 'Best sellers', text: '', button: 'Shop now', link: '/?v=clothing', image_path: null },
+  best_sellers: { active: true, heading: 'Best sellers', text: '', button: 'Shop now', link: '/?v=clothing', image_path: null },
   editorial: { active: false, heading: 'The Tailorbird edit', text: 'A considered approach to everyday dressing.', button: 'Discover more', link: '/?v=clothing', image_path: null },
   instagram: { active: false, heading: 'Follow Tailorbird', text: 'See what we are wearing.', button: 'Visit Instagram', link: 'https://instagram.com/', image_path: null }
 }

@@ -12,7 +12,7 @@ const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 8c0-4 3.6-6 8-6s8 2 8 6'
 const nav = [['Home', '/'], ['New Arrivals', '/?v=new'], ['Clothing', '/?v=clothing'], ['Shoes', '/?v=Shoes'], ['Accessories', '/?v=Accessories'], ['Sale', '/?v=sale']]
 type HomeSection = { active: boolean; heading: string; text: string; button: string; link: string; image_path: string | null }
 type HomeConfig = Record<string, HomeSection>
-const HOME_DEFAULTS: HomeConfig = { hero: { active:true, heading:'Cut with intention.', text:'', button:'Shop now', link:'/?v=new', image_path:null }, categories:{active:true,heading:'Shop by category',text:'',button:'',link:'',image_path:null}, featured:{active:true,heading:'Featured collections',text:'Discover the edit.',button:'Explore',link:'/?v=clothing',image_path:null}, new_arrivals:{active:true,heading:'New arrivals',text:'The latest pieces from Tailorbird.',button:'Shop new arrivals',link:'/?v=new',image_path:null}, best_sellers:{active:false,heading:'Best sellers',text:'',button:'Shop now',link:'/?v=clothing',image_path:null}, editorial:{active:false,heading:'The Tailorbird edit',text:'A considered approach to everyday dressing.',button:'Discover more',link:'/?v=clothing',image_path:null}, instagram:{active:false,heading:'Follow Tailorbird',text:'See what we are wearing.',button:'Visit Instagram',link:'https://instagram.com/',image_path:null} }
+const HOME_DEFAULTS: HomeConfig = { hero: { active:true, heading:'Cut with intention.', text:'', button:'Shop now', link:'/?v=new', image_path:null }, categories:{active:true,heading:'Shop by category',text:'',button:'',link:'',image_path:null}, featured:{active:true,heading:'Featured collections',text:'Discover the edit.',button:'Explore',link:'/?v=clothing',image_path:null}, new_arrivals:{active:true,heading:'New arrivals',text:'The latest pieces from Tailorbird.',button:'Shop new arrivals',link:'/?v=new',image_path:null}, best_sellers:{active:true,heading:'Best sellers',text:'',button:'Shop now',link:'/?v=clothing',image_path:null}, editorial:{active:false,heading:'The Tailorbird edit',text:'A considered approach to everyday dressing.',button:'Discover more',link:'/?v=clothing',image_path:null}, instagram:{active:false,heading:'Follow Tailorbird',text:'See what we are wearing.',button:'Visit Instagram',link:'https://instagram.com/',image_path:null} }
 
 export function Shop() {
   const [all, setAll] = useState<Product[] | null>(null)
@@ -69,6 +69,7 @@ export function Shop() {
     })
     return inView && matchesFilter && `${p.name} ${c}`.toLowerCase().includes(q.toLowerCase())
   })
+  const displayList = !v ? list.filter(p => p.is_new) : list
   if (sort === 'low') list.sort((a, b) => cost(a) - cost(b))
   else if (sort === 'high') list.sort((a, b) => cost(b) - cost(a))
   else if (sort === 'old') list.reverse()
@@ -114,8 +115,8 @@ export function Shop() {
             {v && v !== 'new' && v !== 'sale' && filterGroups.filter(g => categories.some(c => c.name === v && c.id === g.category_id)).map(g => <fieldset key={g.id} className="min-w-36 border border-black/15 px-3 py-2"><legend className="px-1 text-xs">{g.name}</legend><div className="flex flex-wrap gap-x-3 gap-y-2">{g.filter_options.map(o => <label key={o.id} className="inline-flex items-center gap-1 text-xs whitespace-nowrap"><input type="checkbox" checked={(selectedFilters[g.id] ?? []).includes(o.label)} onChange={e => setSelectedFilters(current => { const selected = current[g.id] ?? []; const next = e.target.checked ? [...selected, o.label] : selected.filter(value => value !== o.label); return { ...current, [g.id]: next } })} />{o.label}</label>)}</div></fieldset>)}
             <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="old">Oldest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
         </div>
-        {!list.length ? <p className="py-24 text-center font-display text-2xl">{all.length ? 'Nothing matches this selection.' : 'The first collection is being prepared.'}</p> :
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10">{list.map(p => <div key={p.id} className="relative"><Link to={`/product/${p.id}`} className="block">
+        {!displayList.length ? <p className="py-24 text-center font-display text-2xl">{all.length ? (!v ? 'New arrivals are being prepared.' : 'Nothing matches this selection.') : 'The first collection is being prepared.'}</p> :
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10">{displayList.map(p => <div key={p.id} className="relative"><Link to={`/product/${p.id}`} className="block">
             <img src={img(cover(p))} alt={p.name} loading="lazy" className="aspect-[3/4] w-full object-cover" />
             <p className="mt-3">{p.name}</p><Price p={p} />
             {!p.product_variants.some(x => x.stock) && <p className="text-sm">Out of stock</p>}
