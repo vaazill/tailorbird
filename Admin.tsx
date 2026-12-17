@@ -253,7 +253,10 @@ function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name
   const [msg, setMsg] = useState('')
   const [categoryId, setCategoryId] = useState(p?.category_id ?? '')
   const [filterGroups, setFilterGroups] = useState<{ id: string; name: string; filter_options: { id: string; label: string }[] }[]>([])
-  const [attributes, setAttributes] = useState<Record<string,string>>((p as any)?.product_attributes ?? {})
+  const [attributes, setAttributes] = useState<Record<string,string[]>>(() => {
+    const saved = (p as any)?.product_attributes ?? {}
+    return Object.fromEntries(Object.entries(saved).map(([key, value]) => [key, Array.isArray(value) ? value : value ? [String(value)] : []]))
+  })
   useEffect(() => {
     let cancelled = false
     if (!categoryId) { setFilterGroups([]); return }
@@ -322,7 +325,7 @@ function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name
     <select name="category" value={categoryId} onChange={e => { setCategoryId(e.target.value); setAttributes({}) }} required><option value="" disabled>Category</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
     <textarea name="description" rows={4} placeholder="Description" defaultValue={p?.description} />
     <input name="material" placeholder="Fabric / material" defaultValue={p?.material} />
-    {filterGroups.length > 0 && <section className="border border-black/15 p-4 space-y-3"><h3 className="font-medium">Product filters</h3><p className="text-xs opacity-60">Choose the values that describe this product.</p>{filterGroups.map(g => <label key={g.id} className="block text-sm">{g.name}<select className="mt-1" value={attributes[g.name] ?? ''} onChange={e => setAttributes(a => ({ ...a, [g.name]: e.target.value }))}><option value="">Select {g.name}</option>{g.filter_options.map(o => <option key={o.id} value={o.label}>{o.label}</option>)}</select></label>)}</section>}
+    {filterGroups.length > 0 && <section className="border border-black/15 p-4 space-y-3"><h3 className="font-medium">Product filters</h3><p className="text-xs opacity-60">Choose the values that describe this product.</p>{filterGroups.map(g => <fieldset key={g.id} className="space-y-2"><legend className="text-sm font-medium">{g.name}</legend><div className="flex flex-wrap gap-x-4 gap-y-2">{g.filter_options.map(o => <label key={o.id} className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={(attributes[g.name] ?? []).includes(o.label)} onChange={e => setAttributes(current => { const selected = current[g.name] ?? []; const next = e.target.checked ? [...selected, o.label] : selected.filter(value => value !== o.label); return { ...current, [g.name]: next } })} />{o.label}</label>)}</div></fieldset>)}</section>}
     <input name="price" type="number" min="1" step="0.01" placeholder="Price (₹)" defaultValue={p?.price} required />
     <input name="sale" type="number" min="1" step="0.01" placeholder="Discounted price (optional)" defaultValue={p?.sale_price ?? ''} />
     <label className="btn">Choose photos<input hidden type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e => { setPics([...pics, ...Array.from(e.target.files ?? []).map(file => ({ file, url: URL.createObjectURL(file) }))]); e.target.value = '' }} /></label>

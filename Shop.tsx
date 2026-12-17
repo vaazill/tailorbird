@@ -19,7 +19,7 @@ export function Shop() {
   const [sort, setSort] = useState('new')
   const [saleBanner, setSaleBanner] = useState<{ sale_banner_path: string | null; sale_banner_active: boolean } | null>(null)
   const [filterGroups, setFilterGroups] = useState<{ id: string; category_id: string; name: string; filter_options: { id: string; label: string }[] }[]>([])
-  const [selectedFilters, setSelectedFilters] = useState<Record<string,string>>({})
+  const [selectedFilters, setSelectedFilters] = useState<Record<string,string[]>>({})
   const [params] = useSearchParams()
   const { cart, wish } = useStore()
   const [toast, setToast] = useState('')
@@ -55,7 +55,14 @@ export function Shop() {
     const inView = !v || (v === 'new' ? p.is_new : v === 'sale' ? p.is_sale && !!p.sale_price : v === 'clothing' ? !['Shoes', 'Accessories'].includes(c) : c === v)
     const groups = filterGroups.filter(x => x.category_id === p.category_id)
     const attrs = (p as any).product_attributes ?? {}
-    const matchesFilter = groups.every(g => !selectedFilters[g.id] || attrs[g.name] === selectedFilters[g.id])
+    const matchesFilter = groups.every(g => {
+      const selected = selectedFilters[g.id] ?? []
+      if (!selected.length) return true
+      const raw = attrs[g.name]
+      const productValues = Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : []
+      // OR within a group (e.g. Checkered OR Printed); AND across groups.
+      return selected.some(value => productValues.includes(value))
+    })
     return inView && matchesFilter && `${p.name} ${c}`.toLowerCase().includes(q.toLowerCase())
   })
   if (sort === 'low') list.sort((a, b) => cost(a) - cost(b))
@@ -94,7 +101,7 @@ export function Shop() {
         <div className="flex flex-wrap gap-6 items-end justify-between mb-10">
           <h2 className="font-display text-3xl">{!v ? 'New arrivals' : v === 'new' ? 'New arrivals' : v === 'sale' ? 'Sale' : v === 'clothing' ? 'Clothing' : v}</h2>
           <div className="flex flex-wrap gap-4"><input aria-label="Search" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
-            {v && v !== 'new' && v !== 'sale' && filterGroups.filter(g => categories.some(c => c.name === v && c.id === g.category_id)).map(g => <select key={g.id} aria-label={`Filter ${g.name}`} value={selectedFilters[g.id] ?? ''} onChange={e => setSelectedFilters(current => ({ ...current, [g.id]: e.target.value }))}><option value="">All {g.name}</option>{g.filter_options.map(o => <option key={o.id} value={o.label}>{o.label}</option>)}</select>)}
+            {v && v !== 'new' && v !== 'sale' && filterGroups.filter(g => categories.some(c => c.name === v && c.id === g.category_id)).map(g => <fieldset key={g.id} className="min-w-36 border border-black/15 px-3 py-2"><legend className="px-1 text-xs">{g.name}</legend><div className="flex flex-wrap gap-x-3 gap-y-2">{g.filter_options.map(o => <label key={o.id} className="inline-flex items-center gap-1 text-xs whitespace-nowrap"><input type="checkbox" checked={(selectedFilters[g.id] ?? []).includes(o.label)} onChange={e => setSelectedFilters(current => { const selected = current[g.id] ?? []; const next = e.target.checked ? [...selected, o.label] : selected.filter(value => value !== o.label); return { ...current, [g.id]: next } })} />{o.label}</label>)}</div></fieldset>)}
             <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="old">Oldest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
         </div>
         {!list.length ? <p className="py-24 text-center font-display text-2xl">{all.length ? 'Nothing matches this selection.' : 'The first collection is being prepared.'}</p> :
