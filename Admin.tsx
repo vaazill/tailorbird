@@ -254,7 +254,30 @@ function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name
   const [categoryId, setCategoryId] = useState(p?.category_id ?? '')
   const [filterGroups, setFilterGroups] = useState<{ id: string; name: string; filter_options: { id: string; label: string }[] }[]>([])
   const [attributes, setAttributes] = useState<Record<string,string>>((p as any)?.product_attributes ?? {})
-  useEffect(() => { if (!categoryId) { setFilterGroups([]); return }; db.from('category_filter_groups').select('id,name,category_filter_options(id,label)').eq('category_id', categoryId).order('position').then(({data}) => setFilterGroups((data ?? []) as any)) }, [categoryId])
+  useEffect(() => {
+    let cancelled = false
+    if (!categoryId) { setFilterGroups([]); return }
+    db.from('category_filter_groups')
+      .select('id,name,category_filter_options(id,label)')
+      .eq('category_id', categoryId)
+      .order('position')
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (error) {
+          setFilterGroups([])
+          setMsg(`Could not load category filters: ${error.message}`)
+          return
+        }
+        // Supabase returns the nested relation under its table name.
+        // Normalize it to the shape used by the product editor.
+        setFilterGroups((data ?? []).map((group: any) => ({
+          id: group.id,
+          name: group.name,
+          filter_options: group.category_filter_options ?? []
+        })))
+      })
+    return () => { cancelled = true }
+  }, [categoryId])
   const set = (i: number, patch: Partial<Variant>) => setVars(vars.map((v, n) => n === i ? { ...v, ...patch } : v))
   const front = (i: number) => setPics([pics[i], ...pics.filter((_, n) => n !== i)])
   const earlier = (i: number) => { const a = [...pics]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setPics(a) }
