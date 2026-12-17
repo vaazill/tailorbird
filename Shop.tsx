@@ -17,6 +17,9 @@ export function Shop() {
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('new')
+  const [saleBanner, setSaleBanner] = useState<{ sale_banner_path: string | null; sale_banner_active: boolean } | null>(null)
+  const [filterGroups, setFilterGroups] = useState<{ id: string; category_id: string; name: string; filter_options: { id: string; label: string }[] }[]>([])
+  const [selectedFilters, setSelectedFilters] = useState<Record<string,string>>({})
   const [params] = useSearchParams()
   const { cart, wish } = useStore()
   const [toast, setToast] = useState('')
@@ -39,15 +42,25 @@ export function Shop() {
     db.from('categories').select('id,name,image_path,position,active').eq('active', true).order('position').order('name')
       .then(({ data }) => setCategories(data ?? []))
   }, [])
+  useEffect(() => {
+    db.from('store_settings').select('sale_banner_path,sale_banner_active').eq('id',1).maybeSingle().then(({data}) => setSaleBanner(data))
+    db.from('category_filter_groups').select('id,category_id,name,category_filter_options(id,label)').order('position').then(({data}) => setFilterGroups((data ?? []).map((g: any) => ({ ...g, filter_options: g.category_filter_options ?? [] }))))
+  }, [])
   const v = params.get('v')
+  useEffect(() => { setSelectedFilters({}) }, [v])
   const product = all?.find(p => pathname === `/product/${p.id}`)
   const cost = (p: Product) => Number(p.sale_price ?? p.price)
   const list = (all ?? []).filter(p => {
     const c = p.categories.name
-    const inView = !v || (v === 'new' ? p.is_new : v === 'sale' ? p.is_sale : v === 'clothing' ? !['Shoes', 'Accessories'].includes(c) : c === v)
-    return inView && `${p.name} ${c}`.toLowerCase().includes(q.toLowerCase())
+    const inView = !v || (v === 'new' ? p.is_new : v === 'sale' ? p.is_sale && !!p.sale_price : v === 'clothing' ? !['Shoes', 'Accessories'].includes(c) : c === v)
+    const groups = filterGroups.filter(x => x.category_id === p.category_id)
+    const attrs = (p as any).product_attributes ?? {}
+    const matchesFilter = groups.every(g => !selectedFilters[g.id] || attrs[g.name] === selectedFilters[g.id])
+    return inView && matchesFilter && `${p.name} ${c}`.toLowerCase().includes(q.toLowerCase())
   })
-  if (sort !== 'new') list.sort((a, b) => sort === 'low' ? cost(a) - cost(b) : cost(b) - cost(a))
+  if (sort === 'low') list.sort((a, b) => cost(a) - cost(b))
+  else if (sort === 'high') list.sort((a, b) => cost(b) - cost(a))
+  else if (sort === 'old') list.reverse()
   return <>
     <header className="px-5 py-5 border-b border-black/10">
       <div className="relative flex items-center justify-between sm:justify-center">
@@ -67,6 +80,7 @@ export function Shop() {
         <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
         <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>
       </section>}
+      {!v && saleBanner?.sale_banner_active && saleBanner.sale_banner_path && <Link to='/?v=sale' className="block max-w-7xl mx-auto px-5 pt-8"><img src={db.storage.from('store-banners').getPublicUrl(saleBanner.sale_banner_path).data.publicUrl} alt="Sale" className="w-full max-h-96 object-cover" /></Link>}
       {!v && categories.length > 0 && <section className="px-5 py-12 max-w-7xl mx-auto" aria-label="Shop by category">
         <h2 className="font-display text-2xl sm:text-3xl text-center mb-8">Categories</h2>
         <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -79,8 +93,9 @@ export function Shop() {
       <section id="collection" className="px-5 py-14 max-w-7xl mx-auto">
         <div className="flex flex-wrap gap-6 items-end justify-between mb-10">
           <h2 className="font-display text-3xl">{!v ? 'New arrivals' : v === 'new' ? 'New arrivals' : v === 'sale' ? 'Sale' : v === 'clothing' ? 'Clothing' : v}</h2>
-          <div className="flex gap-4"><input aria-label="Search" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
-            <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
+          <div className="flex flex-wrap gap-4"><input aria-label="Search" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
+            {v && v !== 'new' && v !== 'sale' && filterGroups.filter(g => categories.some(c => c.name === v && c.id === g.category_id)).map(g => <select key={g.id} aria-label={`Filter ${g.name}`} value={selectedFilters[g.id] ?? ''} onChange={e => setSelectedFilters(current => ({ ...current, [g.id]: e.target.value }))}><option value="">All {g.name}</option>{g.filter_options.map(o => <option key={o.id} value={o.label}>{o.label}</option>)}</select>)}
+            <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="old">Oldest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
         </div>
         {!list.length ? <p className="py-24 text-center font-display text-2xl">{all.length ? 'Nothing matches this selection.' : 'The first collection is being prepared.'}</p> :
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10">{list.map(p => <div key={p.id} className="relative"><Link to={`/product/${p.id}`} className="block">

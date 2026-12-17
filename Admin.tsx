@@ -31,7 +31,7 @@ export function Dashboard() {
   const [cats, setCats] = useState<{ id: string; name: string; image_path?: string | null; position?: number; active?: boolean }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
-  const [tab, setTab] = useState<'products' | 'orders' | 'categories'>('products')
+  const [tab, setTab] = useState<'products' | 'orders' | 'categories' | 'store'>('products')
   const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as unknown as Product[]))
   useEffect(() => {
     db.rpc('is_admin').then(({ data }) => {
@@ -53,8 +53,9 @@ export function Dashboard() {
   }
   if (!ok) return <p className="p-10">Checking access…</p>
   if (edit) return <Editor p={edit === 'new' ? null : edit} cats={cats} done={() => { setEdit(null); load() }} />
-  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button></p>
+  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button><button onClick={() => setTab('store')}>Store settings</button></p>
   if (tab === 'categories') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Categories</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CategoryManager onChanged={() => db.from('categories').select('id,name,image_path,position,active').order('position').then(r => setCats(r.data ?? []))} /></main>
+  if (tab === 'store') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Store settings</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<StoreSettings cats={cats} /></main>
   if (tab === 'orders') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Orders</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<AdminOrders /></main>
   const low = items.filter(p => p.product_variants.some(v => v.stock <= 3))
   return <main className="max-w-4xl mx-auto p-5 space-y-6">
@@ -73,6 +74,106 @@ export function Dashboard() {
         <button onClick={() => remove(p)}>Delete</button></div>
     </div>)}
   </main>
+}
+
+function StoreSettings({ cats }: { cats: { id: string; name: string }[] }) {
+  const [banner, setBanner] = useState<{ image_path: string | null; active: boolean } | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    db.from('store_settings').select('sale_banner_path,sale_banner_active').eq('id', 1).maybeSingle().then(({ data, error }) => {
+      if (error) setMsg(error.message)
+      setBanner(data ? { image_path: data.sale_banner_path, active: data.sale_banner_active } : { image_path: null, active: false })
+    })
+  }, [])
+  async function saveBanner() {
+    setBusy(true); setMsg('')
+    try {
+      let path = banner?.image_path ?? null
+      if (file) {
+        const ext = file.name.split('.').pop() || 'jpg'
+        const next = `sale/${crypto.randomUUID()}.${ext}`
+        const { error } = await db.storage.from('store-banners').upload(next, file, { contentType: file.type })
+        if (error) throw error
+        path = next
+      }
+      const { error } = await db.from('store_settings').upsert({ id: 1, sale_banner_path: path, sale_banner_active: banner?.active ?? false })
+      if (error) throw error
+      if (file && banner?.image_path) await db.storage.from('store-banners').remove([banner.image_path])
+      setBanner({ image_path: path, active: banner?.active ?? false }); setFile(null); setMsg('Sale banner saved.')
+    } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
+  }
+  return <section className="space-y-10">
+    <div className="space-y-3"><h2 className="font-display text-2xl">Sale banner</h2><p className="text-sm opacity-70">Upload an image and choose whether it appears on the homepage.</p>
+      {banner?.image_path && <img src={db.storage.from('store-banners').getPublicUrl(banner.image_path).data.publicUrl} className="w-full max-h-64 object-cover" alt="Sale banner" />}
+      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+      <label className="flex items-center gap-2"><input type="checkbox" checked={banner?.active ?? false} onChange={e => setBanner(b => ({ image_path: b?.image_path ?? null, active: e.target.checked }))} />Show sale banner</label>
+      <button className="btn" disabled={busy || !banner} onClick={saveBanner}>{busy ? 'Saving…' : 'Save banner'}</button>
+    </div>
+    <FilterManager cats={cats} />
+    {msg && <p role="status" className="text-sm">{msg}</p>}
+  </section>
+}
+
+type FilterGroup = { id: string; category_id: string; name: string; position: number; filter_options: { id: string; label: string; position: number }[] }
+function FilterManager({ cats }: { cats: { id: string; name: string }[] }) {
+  const [groups, setGroups] = useState<FilterGroup[]>([])
+  const [categoryId, setCategoryId] = useState(cats[0]?.id ?? '')
+  const [groupName, setGroupName] = useState('')
+  const [optionDraft, setOptionDraft] = useState<Record<string,string>>({})
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function load() {
+    const { data, error } = await db.from('category_filter_groups').select('id,category_id,name,position,category_filter_options(id,label,position)').order('position')
+    if (error) setMsg(error.message)
+    else setGroups((data ?? []).map((g: any) => ({ ...g, filter_options: [...(g.category_filter_options ?? [])].sort((a: any,b: any) => a.position-b.position) })))
+  }
+  useEffect(() => { load() }, [])
+  useEffect(() => { if (!categoryId && cats[0]) setCategoryId(cats[0].id) }, [cats])
+  async function addGroup() {
+    if (!groupName.trim() || !categoryId) return
+    setBusy(true); setMsg('')
+    const { error } = await db.from('category_filter_groups').insert({ category_id: categoryId, name: groupName.trim(), position: groups.filter(g => g.category_id === categoryId).length })
+    if (error) setMsg(error.message); else { setGroupName(''); await load() }
+    setBusy(false)
+  }
+  async function renameGroup(g: FilterGroup) {
+    const name = prompt('Filter group name', g.name)?.trim()
+    if (!name || name === g.name) return
+    const { error } = await db.from('category_filter_groups').update({ name }).eq('id', g.id)
+    if (error) setMsg(error.message); else load()
+  }
+  async function deleteGroup(g: FilterGroup) {
+    if (!confirm(`Delete “${g.name}” and its options?`)) return
+    const { error } = await db.from('category_filter_groups').delete().eq('id', g.id)
+    if (error) setMsg(error.message); else load()
+  }
+  async function addOption(g: FilterGroup) {
+    const label = (optionDraft[g.id] ?? '').trim(); if (!label) return
+    const { error } = await db.from('category_filter_options').insert({ group_id: g.id, label, position: g.filter_options.length })
+    if (error) setMsg(error.message); else { setOptionDraft(v => ({ ...v, [g.id]: '' })); load() }
+  }
+  async function editOption(o: FilterGroup['filter_options'][number]) {
+    const label = prompt('Option name', o.label)?.trim()
+    if (!label || label === o.label) return
+    const { error } = await db.from('category_filter_options').update({ label }).eq('id', o.id)
+    if (error) setMsg(error.message); else load()
+  }
+  async function deleteOption(o: FilterGroup['filter_options'][number]) {
+    if (!confirm(`Delete option “${o.label}”?`)) return
+    const { error } = await db.from('category_filter_options').delete().eq('id', o.id)
+    if (error) setMsg(error.message); else load()
+  }
+  return <section className="space-y-4"><div><h2 className="font-display text-2xl">Category-specific filters</h2><p className="text-sm opacity-70">Create filter groups and options customers can use when browsing each category.</p></div>
+    <select value={categoryId} onChange={e => setCategoryId(e.target.value)}>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+    <div className="flex gap-2"><input placeholder="New filter group (e.g. Design)" value={groupName} onChange={e => setGroupName(e.target.value)} /><button className="btn" disabled={busy || !groupName.trim()} onClick={addGroup}>Add group</button></div>
+    {groups.filter(g => g.category_id === categoryId).map(g => <article key={g.id} className="border border-black/15 p-4 space-y-3"><div className="flex flex-wrap justify-between gap-3"><h3 className="font-medium">{g.name}</h3><div className="flex gap-4 text-sm underline"><button onClick={() => renameGroup(g)}>Rename</button><button onClick={() => deleteGroup(g)}>Delete</button></div></div>
+      <div className="flex flex-wrap gap-2">{g.filter_options.map(o => <span key={o.id} className="border border-black/20 px-3 py-1 text-sm">{o.label} <button className="ml-2 underline" onClick={() => editOption(o)}>Edit</button> <button className="ml-1 underline" onClick={() => deleteOption(o)}>×</button></span>)}</div>
+      <div className="flex gap-2"><input placeholder={`Add ${g.name.toLowerCase()} option`} value={optionDraft[g.id] ?? ''} onChange={e => setOptionDraft(v => ({ ...v, [g.id]: e.target.value }))} /><button className="underline" onClick={() => addOption(g)}>Add option</button></div>
+    </article>)}
+    {!groups.some(g => g.category_id === categoryId) && <p className="text-sm opacity-60">No filters for this category yet.</p>}{msg && <p role="alert" className="text-sm">{msg}</p>}
+  </section>
 }
 
 type Category = { id: string; name: string; image_path: string | null; position: number; active: boolean }
@@ -150,6 +251,33 @@ function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name
   const [vars, setVars] = useState<Variant[]>(p?.product_variants ?? [{ size: '', color: '', stock: 0 }])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [categoryId, setCategoryId] = useState(p?.category_id ?? '')
+  const [filterGroups, setFilterGroups] = useState<{ id: string; name: string; filter_options: { id: string; label: string }[] }[]>([])
+  const [attributes, setAttributes] = useState<Record<string,string>>((p as any)?.product_attributes ?? {})
+  useEffect(() => {
+    let cancelled = false
+    if (!categoryId) { setFilterGroups([]); return }
+    db.from('category_filter_groups')
+      .select('id,name,category_filter_options(id,label)')
+      .eq('category_id', categoryId)
+      .order('position')
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (error) {
+          setFilterGroups([])
+          setMsg(`Could not load category filters: ${error.message}`)
+          return
+        }
+        // Supabase returns the nested relation under its table name.
+        // Normalize it to the shape used by the product editor.
+        setFilterGroups((data ?? []).map((group: any) => ({
+          id: group.id,
+          name: group.name,
+          filter_options: group.category_filter_options ?? []
+        })))
+      })
+    return () => { cancelled = true }
+  }, [categoryId])
   const set = (i: number, patch: Partial<Variant>) => setVars(vars.map((v, n) => n === i ? { ...v, ...patch } : v))
   const front = (i: number) => setPics([pics[i], ...pics.filter((_, n) => n !== i)])
   const earlier = (i: number) => { const a = [...pics]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setPics(a) }
@@ -175,8 +303,10 @@ function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name
       const { error } = await db.rpc('save_product', { pid: id, imgs: paths, vars: clean, p: {
         name: t('name'), sku: t('sku'), description: t('description'), material: t('material'), category_id: t('category'),
         price: Number(t('price')), sale_price: t('sale') ? Number(t('sale')) : null,
-        is_featured: f.has('featured'), is_new: f.has('new'), is_sale: f.has('onsale'), status: t('status') } })
+        is_featured: f.has('featured'), is_new: f.has('new'), is_sale: f.has('onsale'), status: t('status'), product_attributes: attributes } })
       if (error) throw error
+      const { error: attrError } = await db.from('products').update({ product_attributes: attributes }).eq('id', id)
+      if (attrError) throw attrError
       const gone = (p?.product_images ?? []).map(i => i.path).filter(x => !paths.includes(x))
       if (gone.length) await db.storage.from('products').remove(gone)
       done()
@@ -189,9 +319,10 @@ function Editor({ p, cats, done }: { p: Product | null; cats: { id: string; name
     <button type="button" onClick={done}>Back</button>
     <input name="name" placeholder="Product name" defaultValue={p?.name} required />
     <input name="sku" placeholder="SKU" defaultValue={p?.sku} required />
-    <select name="category" defaultValue={p?.category_id ?? ''} required><option value="" disabled>Category</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+    <select name="category" value={categoryId} onChange={e => { setCategoryId(e.target.value); setAttributes({}) }} required><option value="" disabled>Category</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
     <textarea name="description" rows={4} placeholder="Description" defaultValue={p?.description} />
     <input name="material" placeholder="Fabric / material" defaultValue={p?.material} />
+    {filterGroups.length > 0 && <section className="border border-black/15 p-4 space-y-3"><h3 className="font-medium">Product filters</h3><p className="text-xs opacity-60">Choose the values that describe this product.</p>{filterGroups.map(g => <label key={g.id} className="block text-sm">{g.name}<select className="mt-1" value={attributes[g.name] ?? ''} onChange={e => setAttributes(a => ({ ...a, [g.name]: e.target.value }))}><option value="">Select {g.name}</option>{g.filter_options.map(o => <option key={o.id} value={o.label}>{o.label}</option>)}</select></label>)}</section>}
     <input name="price" type="number" min="1" step="0.01" placeholder="Price (₹)" defaultValue={p?.price} required />
     <input name="sale" type="number" min="1" step="0.01" placeholder="Discounted price (optional)" defaultValue={p?.sale_price ?? ''} />
     <label className="btn">Choose photos<input hidden type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e => { setPics([...pics, ...Array.from(e.target.files ?? []).map(file => ({ file, url: URL.createObjectURL(file) }))]); e.target.value = '' }} /></label>
