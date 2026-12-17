@@ -13,6 +13,7 @@ const nav = [['Home', '/'], ['New Arrivals', '/?v=new'], ['Clothing', '/?v=cloth
 
 export function Shop() {
   const [all, setAll] = useState<Product[] | null>(null)
+  const [categories, setCategories] = useState<{ id: string; name: string; image_path: string | null; position: number; active: boolean }[]>([])
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('new')
@@ -34,6 +35,10 @@ export function Shop() {
     db.from('products').select(SELECT).eq('status', 'published').order('created_at', { ascending: false })
       .then(({ data, error }) => error ? setError('The collection could not be loaded. Please refresh.') : (setError(''), setAll(data as unknown as Product[])))
   }, [pathname, search])
+  useEffect(() => {
+    db.from('categories').select('id,name,image_path,position,active').eq('active', true).order('position').order('name')
+      .then(({ data }) => setCategories(data ?? []))
+  }, [])
   const v = params.get('v')
   const product = all?.find(p => pathname === `/product/${p.id}`)
   const cost = (p: Product) => Number(p.sale_price ?? p.price)
@@ -62,9 +67,18 @@ export function Shop() {
         <h1 className="font-display text-5xl sm:text-8xl max-w-3xl">Cut with intention.</h1>
         <a href="#collection" className="inline-block mt-10 border border-white px-8 py-3">Shop now</a>
       </section>}
+      {!v && categories.length > 0 && <section className="px-5 py-12 max-w-7xl mx-auto" aria-label="Shop by category">
+        <h2 className="font-display text-2xl sm:text-3xl text-center mb-8">Categories</h2>
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+          {categories.map(category => <Link key={category.id} to={`/?v=${encodeURIComponent(category.name)}`} className="group text-center">
+            {category.image_path ? <img src={db.storage.from('categories').getPublicUrl(category.image_path).data.publicUrl} alt={category.name} loading="lazy" className="w-full aspect-square object-cover" /> : <div className="w-full aspect-square bg-black/5 flex items-center justify-center font-display text-lg sm:text-xl">{category.name}</div>}
+            <p className="mt-3 text-sm tracking-wide uppercase">{category.name}</p>
+          </Link>)}
+        </div>
+      </section>}
       <section id="collection" className="px-5 py-14 max-w-7xl mx-auto">
         <div className="flex flex-wrap gap-6 items-end justify-between mb-10">
-          <h2 className="font-display text-3xl">{!v ? 'New arrivals' : nav.find(n => n[1] === `/?v=${v}`)?.[0]}</h2>
+          <h2 className="font-display text-3xl">{!v ? 'New arrivals' : v === 'new' ? 'New arrivals' : v === 'sale' ? 'Sale' : v === 'clothing' ? 'Clothing' : v}</h2>
           <div className="flex gap-4"><input aria-label="Search" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
             <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}><option value="new">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
         </div>
