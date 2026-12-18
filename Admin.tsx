@@ -31,7 +31,7 @@ export function Dashboard() {
   const [cats, setCats] = useState<{ id: string; name: string; image_path?: string | null; position?: number; active?: boolean }[]>([])
   const [edit, setEdit] = useState<Product | 'new' | null>(null)
   const [q, setQ] = useState('')
-  const [tab, setTab] = useState<'products' | 'orders' | 'categories' | 'store'>('products')
+  const [tab, setTab] = useState<'products' | 'orders' | 'categories' | 'collections' | 'store'>('products')
   const load = () => db.from('products').select(SELECT).order('created_at', { ascending: false }).then(r => setItems((r.data ?? []) as unknown as Product[]))
   useEffect(() => {
     db.rpc('is_admin').then(({ data }) => {
@@ -53,8 +53,9 @@ export function Dashboard() {
   }
   if (!ok) return <p className="p-10">Checking access…</p>
   if (edit) return <Editor p={edit === 'new' ? null : edit} cats={cats} done={() => { setEdit(null); load() }} />
-  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('orders')}>Orders</button><button onClick={() => setTab('store')}>Store settings</button></p>
+  const nav = <p className="flex flex-wrap gap-6 underline"><button onClick={() => setTab('products')}>Products</button><button onClick={() => setTab('categories')}>Categories</button><button onClick={() => setTab('collections')}>Collections</button><button onClick={() => setTab('orders')}>Orders</button><button onClick={() => setTab('store')}>Store settings</button></p>
   if (tab === 'categories') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Categories</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CategoryManager onChanged={() => db.from('categories').select('id,name,image_path,position,active').order('position').then(r => setCats(r.data ?? []))} /></main>
+  if (tab === 'collections') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Collections</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<CollectionManager products={items} /></main>
   if (tab === 'store') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Store settings</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<StoreSettings cats={cats} /></main>
   if (tab === 'orders') return <main className="max-w-4xl mx-auto p-5 space-y-6"><div className="flex justify-between"><h1 className="font-display text-3xl">Orders</h1><button onClick={async () => { await db.auth.signOut(); go('/admin/login') }}>Sign out</button></div>{nav}<AdminOrders /></main>
   const low = items.filter(p => p.product_variants.some(v => v.stock <= 3))
@@ -84,7 +85,7 @@ const HOME_DEFAULTS: HomeConfig = {
   categories: { active: true, heading: 'Shop by category', text: '', button: '', link: '', image_path: null },
   featured: { active: true, heading: 'Featured collections', text: 'Discover the edit.', button: 'Explore', link: '/?v=clothing', image_path: null },
   new_arrivals: { active: true, heading: 'New arrivals', text: 'The latest pieces from Tailorbird.', button: 'Shop new arrivals', link: '/?v=new', image_path: null },
-  best_sellers: { active: true, heading: 'Best sellers', text: '', button: 'Shop now', link: '/?v=clothing', image_path: null },
+  best_sellers: { active: false, heading: 'Best sellers', text: '', button: 'Shop now', link: '/?v=clothing', image_path: null },
   editorial: { active: false, heading: 'The Tailorbird edit', text: 'A considered approach to everyday dressing.', button: 'Discover more', link: '/?v=clothing', image_path: null },
   instagram: { active: false, heading: 'Follow Tailorbird', text: 'See what we are wearing.', button: 'Visit Instagram', link: 'https://instagram.com/', image_path: null }
 }
@@ -220,6 +221,55 @@ function FilterManager({ cats }: { cats: { id: string; name: string }[] }) {
       <div className="flex gap-2"><input placeholder={`Add ${g.name.toLowerCase()} option`} value={optionDraft[g.id] ?? ''} onChange={e => setOptionDraft(v => ({ ...v, [g.id]: e.target.value }))} /><button className="underline" onClick={() => addOption(g)}>Add option</button></div>
     </article>)}
     {!groups.some(g => g.category_id === categoryId) && <p className="text-sm opacity-60">No filters for this category yet.</p>}{msg && <p role="alert" className="text-sm">{msg}</p>}
+  </section>
+}
+
+type CollectionRow = { id: string; title: string; slug: string; description: string; image_path: string | null; active: boolean; position: number; product_ids?: string[] }
+function CollectionManager({ products }: { products: Product[] }) {
+  const [rows, setRows] = useState<CollectionRow[]>([])
+  const [editing, setEditing] = useState<CollectionRow | null>(null)
+  const [title, setTitle] = useState(''); const [description, setDescription] = useState('')
+  const [position, setPosition] = useState(0); const [active, setActive] = useState(true)
+  const [image, setImage] = useState<File | null>(null); const [selected, setSelected] = useState<string[]>([])
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState('')
+  async function load() {
+    const { data, error } = await db.from('collections').select('id,title,slug,description,image_path,active,position,collection_products(product_id)').order('position').order('title')
+    if (error) setMsg(error.message); else setRows((data ?? []).map((r: any) => ({ ...r, product_ids: (r.collection_products ?? []).map((x: any) => x.product_id) })))
+  }
+  useEffect(() => { load() }, [])
+  function reset() { setEditing(null); setTitle(''); setDescription(''); setPosition(rows.length); setActive(true); setImage(null); setSelected([]); setMsg('') }
+  function start(c: CollectionRow) { setEditing(c); setTitle(c.title); setDescription(c.description ?? ''); setPosition(c.position); setActive(c.active); setImage(null); setSelected(c.product_ids ?? []); setMsg('') }
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); if (!title.trim()) return
+    setBusy(true); setMsg(''); let uploaded: string | null = null
+    try {
+      const id = editing?.id ?? crypto.randomUUID()
+      const slug = title.trim().toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      let image_path = editing?.image_path ?? null
+      if (image) { const ext = image.name.split('.').pop()?.toLowerCase() || 'jpg'; uploaded = `collections/${id}/${crypto.randomUUID()}.${ext}`; const { error } = await db.storage.from('store-banners').upload(uploaded, image, { contentType: image.type }); if (error) throw error; image_path = uploaded }
+      const payload = { title: title.trim(), slug, description: description.trim(), image_path, active, position: Math.max(0, position) }
+      const result = editing ? await db.from('collections').update(payload).eq('id', id) : await db.from('collections').insert({ id, ...payload })
+      if (result.error) throw result.error
+      const { error: clearError } = await db.from('collection_products').delete().eq('collection_id', id); if (clearError) throw clearError
+      if (selected.length) { const { error } = await db.from('collection_products').insert(selected.map(product_id => ({ collection_id: id, product_id }))); if (error) throw error }
+      if (image && editing?.image_path) await db.storage.from('store-banners').remove([editing.image_path])
+      await load(); reset(); setMsg('Collection saved.')
+    } catch (e) { if (uploaded) await db.storage.from('store-banners').remove([uploaded]); setMsg((e as Error).message) }
+    finally { setBusy(false) }
+  }
+  async function remove(c: CollectionRow) { if (!confirm(`Delete collection “${c.title}”?`)) return; const { error } = await db.from('collections').delete().eq('id', c.id); if (error) setMsg(error.message); else { if (c.image_path) await db.storage.from('store-banners').remove([c.image_path]); await load() } }
+  const publicImage = (path: string | null) => path ? db.storage.from('store-banners').getPublicUrl(path).data.publicUrl : ''
+  return <section className="space-y-6"><div className="flex justify-between items-center"><div><h2 className="font-display text-2xl">Manage collections</h2><p className="text-sm opacity-70">Create curated edits and choose which products appear in each one.</p></div><button className="btn" onClick={reset}>Add collection</button></div>
+    <form onSubmit={save} className="border border-black/15 p-4 space-y-3"><h3 className="font-medium">{editing ? 'Edit collection' : 'New collection'}</h3>
+      <input placeholder="Collection title (e.g. Linen Edit)" value={title} onChange={e => setTitle(e.target.value)} required />
+      <textarea placeholder="Short description (optional)" rows={2} value={description} onChange={e => setDescription(e.target.value)} />
+      <label className="block text-sm">Cover image<input className="mt-2" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setImage(e.target.files?.[0] ?? null)} /></label>
+      {editing?.image_path && !image && <img src={publicImage(editing.image_path)} alt={editing.title} className="w-full max-h-56 object-cover" />}
+      <div className="grid grid-cols-2 gap-4"><label className="text-sm">Display order<input type="number" min="0" value={position} onChange={e => setPosition(Number(e.target.value))} /></label><label className="flex items-center gap-2 pt-6"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />Visible in store</label></div>
+      <div><p className="font-medium mb-2">Products in this collection</p><div className="max-h-56 overflow-auto border border-black/10 p-3 space-y-2">{products.filter(p => p.status === 'published').map(p => <label key={p.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(p.id)} onChange={e => setSelected(v => e.target.checked ? [...v,p.id] : v.filter(id => id !== p.id))} />{p.name}</label>)}</div></div>
+      <div className="flex gap-3"><button className="btn" disabled={busy || !title.trim()}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create collection'}</button>{editing && <button type="button" className="underline" onClick={reset}>Cancel</button>}</div>{msg && <p role="status" className="text-sm">{msg}</p>}
+    </form>
+    <div className="space-y-3">{rows.map(c => <article key={c.id} className="flex gap-3 items-center border-b border-black/10 pb-3">{c.image_path ? <img src={publicImage(c.image_path)} className="w-20 h-20 object-cover" alt=""/> : <div className="w-20 h-20 bg-black/5"/>}<div className="flex-1"><p className="font-medium">{c.title}</p><p className="text-xs opacity-60">{c.product_ids?.length ?? 0} products · {c.active ? 'Visible' : 'Hidden'}</p></div><div className="flex gap-3 text-sm underline"><button onClick={() => start(c)}>Edit</button><button onClick={() => remove(c)}>Delete</button></div></article>)}</div>
   </section>
 }
 
