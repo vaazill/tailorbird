@@ -16,6 +16,7 @@ const HOME_DEFAULTS: HomeConfig = { hero: { active:true, heading:'Cut with inten
 
 export function Shop() {
   const [all, setAll] = useState<Product[] | null>(null)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [collections, setCollections] = useState<any[]>([])
   const [categories, setCategories] = useState<{ id: string; name: string; image_path: string | null; position: number; active: boolean }[]>([])
   const [error, setError] = useState('')
@@ -86,7 +87,18 @@ export function Shop() {
           <Link to="/cart" aria-label={`Cart, ${count} items`} className="flex items-center gap-1"><Icon d={BAG} />{count}</Link>
         </div>
       </div>
-      <nav className="mt-4 flex gap-6 overflow-x-auto whitespace-nowrap sm:justify-center">{nav.map(([n, to]) => <Link key={n} to={to}>{n}</Link>)}</nav>
+      <div className="mt-4 flex items-center justify-between sm:justify-center">
+        <nav className="hidden sm:flex gap-6 whitespace-nowrap">{nav.map(([n, to]) => <Link key={n} to={to}>{n}</Link>)}</nav>
+        <button type="button" className="sm:hidden text-sm tracking-widest uppercase border border-black/20 px-3 py-2" aria-expanded={mobileMenuOpen} aria-label="Open menu" onClick={() => setMobileMenuOpen(open => !open)}>{mobileMenuOpen ? 'Close ×' : 'Menu ☰'}</button>
+      </div>
+      {mobileMenuOpen && <div className="sm:hidden fixed inset-0 z-50 bg-coal text-white px-7 py-8">
+        <div className="flex items-center justify-between"><span className="font-display tracking-[0.25em] text-xl">TAILORBIRD</span><button type="button" aria-label="Close menu" onClick={() => setMobileMenuOpen(false)} className="text-2xl">×</button></div>
+        <nav className="mt-20 flex flex-col gap-8 font-display text-3xl">
+          <Link to="/?v=clothing" onClick={() => setMobileMenuOpen(false)}>Shop</Link>
+          <Link to="/collections" onClick={() => setMobileMenuOpen(false)}>Collections</Link>
+          <Link to="/contact" onClick={() => setMobileMenuOpen(false)}>Contact Us</Link>
+        </nav>
+      </div>}
     </header>
     {error && !solo && <p className="p-10 text-center">{error}</p>}
     {!all && !error && !solo && <p className="p-10 text-center">Loading…</p>}
@@ -127,10 +139,17 @@ export function Shop() {
           </Link><Heart id={p.id} notify={setToast} className="absolute top-2 right-2 bg-white/80" /></div>)}</div>}
       </section>}
     </main>)}
-    <footer className="bg-coal text-white px-5 py-14 text-center">
-      <p className="font-display tracking-[0.25em] text-xl">TAILORBIRD</p>
-      <nav className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">{FOOTER.map(([n, to]) => <Link key={to} to={to}>{n}</Link>)}</nav>
-      <p className="mt-6 text-xs opacity-60">© {new Date().getFullYear()} TAILORBIRD</p>
+    <footer className="bg-coal text-white px-6 py-14">
+      <div className="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-10">
+        <div className="col-span-2 md:col-span-1">
+          <p className="font-display tracking-[0.25em] text-xl">TAILORBIRD</p>
+          <p className="mt-4 text-sm opacity-70 max-w-xs">Considered clothing for everyday dressing.</p>
+        </div>
+        <div><h3 className="text-xs uppercase tracking-[0.18em] mb-4">Explore</h3><nav className="flex flex-col gap-3 text-sm opacity-80"><Link to="/?v=clothing">Shop</Link><Link to="/collections">Collections</Link><Link to="/?v=new">New Arrivals</Link><Link to="/?v=sale">Sale</Link></nav></div>
+        <div><h3 className="text-xs uppercase tracking-[0.18em] mb-4">Information</h3><nav className="flex flex-col gap-3 text-sm opacity-80">{FOOTER.filter(([n]) => n !== 'Contact Us').map(([n,to]) => <Link key={to} to={to}>{n}</Link>)}</nav></div>
+        <div><h3 className="text-xs uppercase tracking-[0.18em] mb-4">Help</h3><nav className="flex flex-col gap-3 text-sm opacity-80"><Link to="/contact">Contact Us</Link><Link to="/shipping">Shipping & Delivery</Link><Link to="/returns">Returns & Refunds</Link></nav></div>
+      </div>
+      <div className="max-w-7xl mx-auto mt-12 pt-6 border-t border-white/20 text-xs opacity-60 flex flex-col sm:flex-row justify-between gap-3"><span>© {new Date().getFullYear()} TAILORBIRD</span><span>All rights reserved.</span></div>
     </footer>
     <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap bg-black text-white px-6 py-3 pointer-events-none transition-opacity ${toast ? 'opacity-100' : 'opacity-0'}`}>{toast}</div>
   </>
